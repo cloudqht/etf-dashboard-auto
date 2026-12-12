@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from math import gcd
 from pathlib import Path
 from typing import Iterable, List
 
@@ -64,10 +65,37 @@ def _candidate_proxies(raw: Iterable[str]) -> List[str]:
     return [symbol for symbol in raw if isinstance(symbol, str) and symbol]
 
 
+def _rotate_for_today(
+    items: List[dict],
+    total: int | None = None,
+    today: dt.date | None = None,
+) -> List[dict]:
+    """按日期轮转抓取顺序。
+
+    东财 push2 在连续请求接近 30 次时会临时限流，被卡住的总是排在末尾的几个。
+    固定顺序会让同一批指数长期拿不到新数据，这里按日期轮转起始位置：步长取
+    ceil(n/5) 并保证与 n 互质，约 3 周即可把每个指数轮过一次末尾。
+    """
+    total = total if total else len(items)
+    if total <= 1 or not items:
+        return items
+
+    step = max(1, (total + 4) // 5)
+    while gcd(step, total) != 1:
+        step += 1
+
+    day = today or dt.date.today()
+    offset = (day.toordinal() * step) % total
+    return items[offset:] + items[:offset]
+
+
 def main() -> None:
-    indices = [cfg for cfg in load_indices() if cfg.get("class") == "CN_CSI"]
+    indices = _rotate_for_today(
+        [cfg for cfg in load_indices() if cfg.get("class") == "CN_CSI"]
+    )
     if not indices:
         raise SystemExit("config/indices.yaml 未配置任何 CN_CSI 指数")
+    print(f"[CN_CSI] 今日起点 {indices[0].get('code')}（按日期轮转，末尾限流位置每天后移）")
 
     start_date = dt.date.today() - dt.timedelta(days=365 * 15)
     ok = 0
