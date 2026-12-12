@@ -11,7 +11,6 @@
   price_symbol: "csih30533"
   etf_proxies:
     - "513050.SS"
-    - "KWEB"
 
 - name: 恒生科技
   code: "HKHSTECH"
@@ -142,7 +141,7 @@
   class: "CN_CSI"
   price_symbol: "sz399812"
   etf_proxies:
-    - "159842.SZ"
+    - "516560.SS"
 
 - name: 中证红利
   code: "SH000922"
@@ -217,8 +216,8 @@
   djeva_code: "SH000978"
   class: "CN_CSI"
   price_symbol: "sh000978"
-  etf_proxies:
-    - "159969.SZ"
+  # 无跟踪中证医药100 的场内 ETF，不展示 ETF 代码
+  etf_proxies: []
 
 - name: 全指可选
   code: "SH000989"
@@ -290,7 +289,7 @@
   class: "CN_CSI"
   price_symbol: "sh000919"
   etf_proxies:
-    - "519671.SS"
+    - "562320.SS"
 
 - name: 国企指数
   code: "HKHSCEI"
@@ -309,5 +308,4 @@
   class: "CN_CSI"
   price_symbol: "CSIH11136"
   etf_proxies:
-    - "513050.SS"
     - "KWEB"
