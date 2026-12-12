@@ -70,6 +70,7 @@ def main() -> None:
         raise SystemExit("config/indices.yaml 未配置任何 CN_CSI 指数")
 
     start_date = dt.date.today() - dt.timedelta(days=365 * 15)
+    ok = 0
 
     for cfg in indices:
         code = cfg["code"]
@@ -78,16 +79,24 @@ def main() -> None:
 
         print(f"[CN_CSI] {code} -> {price_symbol}")
         try:
-            price_df = _fetch_via_akshare(price_symbol, start_date)
-            source = "akshare"
+            try:
+                price_df = _fetch_via_akshare(price_symbol, start_date)
+                source = "akshare"
+            except Exception as exc:  # noqa: BLE001
+                print(f"  akshare 失败: {exc}")
+                price_df = _fetch_via_yfinance([price_symbol, *proxies], start_date)
+                source = "yfinance"
         except Exception as exc:  # noqa: BLE001
-            print(f"  akshare 失败: {exc}")
-            price_df = _fetch_via_yfinance([price_symbol, *proxies], start_date)
-            source = "yfinance"
+            # 行情源被限流时保留已有历史文件，不中断整条数据管线。
+            print(f"  行情获取失败，沿用已有数据：{exc}")
+            continue
 
         path = RAW_DIR / PRICE_FILENAME.format(code=code)
         price_df.to_csv(path, index=False)
+        ok += 1
         print(f"  行情 {len(price_df)} 条，来源 {source}")
+
+    print(f"[CN_CSI] 完成，成功 {ok}/{len(indices)}")
 
 
 if __name__ == "__main__":

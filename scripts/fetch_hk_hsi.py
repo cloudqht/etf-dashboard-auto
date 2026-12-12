@@ -60,6 +60,7 @@ def main() -> None:
         raise SystemExit("config/indices.yaml 未配置任何 HK_HSI 指数")
 
     start_date = dt.date.today() - dt.timedelta(days=365 * 15)
+    ok = 0
 
     for cfg in indices:
         code = cfg["code"]
@@ -68,10 +69,19 @@ def main() -> None:
         symbols = _candidate_symbols(primary, extras)
 
         print(f"[HK_HSI] {code} -> {', '.join(symbols)}")
-        frame = _fetch(symbols, start_date)
+        try:
+            frame = _fetch(symbols, start_date)
+        except Exception as exc:  # noqa: BLE001
+            # yfinance 偶发限流不应让整条数据管线失败：保留已提交的历史行情，
+            # 最新点位由 compute_metrics.py -> fetch_global_quotes.refresh() 刷新。
+            print(f"  行情获取失败，沿用已有数据：{exc}")
+            continue
         path = RAW_DIR / PRICE_FILENAME.format(code=code)
         frame.to_csv(path, index=False)
+        ok += 1
         print(f"  行情 {len(frame)} 条，来源 {symbols[0]}")
+
+    print(f"[HK_HSI] 完成，成功 {ok}/{len(indices)}")
 
 
 if __name__ == "__main__":
