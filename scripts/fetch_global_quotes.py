@@ -1,11 +1,14 @@
-"""Fetch latest index levels for non-A-share indices.
+"""Fetch the *real* index level for every tracked index.
 
-A 股指数继续由 fetch_cn_csindex.py 从 akshare 获取；港股 / 海外指数改用
-Yahoo chart 与腾讯行情的直接 HTTP 接口，避开 yfinance 偶发限流。
+指数历史价格文件（data/raw/...）用于计算回撤，可能是 ETF 代理净值，不能当成
+指数点位展示。本脚本单独维护一份真实点位快照：
+
+- A 股 / 中证指数：东方财富批量行情接口（secid 映射见 _eastmoney_secid）
+- 港股 / 海外指数：Yahoo chart 与腾讯行情的直接 HTTP 接口，避开 yfinance 限流
 
 输出：
-- data/raw/hk_hsi|us_index/<code>_price.csv  Yahoo 源近 10 年收盘价
-- data/processed/quotes.csv                 最新点位，供 compute_metrics.py 回填
+- data/raw/hk_hsi|us_index/<code>_price.csv  Yahoo 源近 10 年收盘价（算回撤用）
+- data/processed/quotes.csv                 全部指数的真实点位，供 compute_metrics.py 展示
 """
 
 from __future__ import annotations
@@ -42,6 +45,48 @@ YAHOO_URL = (
     "?range=10y&interval=1d"
 )
 TENCENT_URL = "https://qt.gtimg.cn/q={symbol}"
+EASTMONEY_URL = "https://push2.eastmoney.com/api/qt/ulist.np/get"
+CN_TZ = dt.timezone(dt.timedelta(hours=8))
+
+
+def _eastmoney_secid(code: str) -> str | None:
+    """项目指数代码 → 东方财富 secid（市场.代码）。"""
+    if code.startswith("CSI"):      # CSIH30533 / CSI931079 等中证自定义指数
+        return f"2.{code[3:]}"
+    if code.startswith("SH"):       # 上证 / 中证主指数
+        return f"1.{code[2:]}"
+    if code.startswith("SZ"):       # 深证 / 国证指数
+        return f"0.{code[2:]}"
+    return None
+
+
+def _fetch_eastmoney(secids: Dict[str, str]) -> Dict[str, Tuple[float, str]]:
+    """批量取真实指数点位，返回 {code: (点位, 日期)}。"""
+    resp = requests.get(
+        EASTMONEY_URL,
+        params={"secids": ",".join(secids), "fields": "f2,f12,f13,f14,f124"},
+        headers={"User-Agent": UA, "Referer": "https://quote.eastmoney.com/"},
+        timeout=30,
+    )
+    resp.raise_for_status()
+    diff = ((resp.json().get("data") or {}).get("diff") or [])
+
+    levels: Dict[str, Tuple[float, str]] = {}
+    for row in diff:
+        secid = f"{row.get('f13')}.{row.get('f12')}"
+        code = secids.get(secid)
+        raw = row.get("f2")
+        if not code or raw in (None, "-", "", 0):
+            continue
+        # 东财指数点位按 100 倍整数下发，例如 561042 → 5610.42
+        close = round(float(raw) / 100, 2)
+        ts = row.get("f124")
+        as_of = (
+            dt.datetime.fromtimestamp(float(ts), CN_TZ).date().isoformat()
+            if ts else ""
+        )
+        levels[code] = (close, as_of)
+    return levels
 
 
 def _fetch_yahoo(symbol: str) -> pd.DataFrame:
@@ -113,6 +158,21 @@ def refresh() -> tuple[int, int]:
     existing = _load_existing()
     ok = 0
 
+    # 1) 东方财富批量取 A 股 / 中证指数的真实点位（一次请求覆盖全部）。
+    secids: Dict[str, str] = {}
+    for cfg in load_indices():
+        sid = _eastmoney_secid(str(cfg["code"]))
+        if sid:
+            secids[sid] = str(cfg["code"])
+    try:
+        for code, (close, as_of) in _fetch_eastmoney(secids).items():
+            existing[code] = {"close": close, "as_of": as_of}
+            print(f"[quotes] {code} {close} ({as_of}) 东财")
+            ok += 1
+    except Exception as exc:  # noqa: BLE001
+        print(f"[quotes] 东财批量点位获取失败：{exc}")
+
+    # 2) 港股 / 海外指数点位，并顺带落盘历史价格文件（算回撤用）。
     for cfg in load_indices():
         symbol = cfg.get("quote_symbol")
         if not symbol:

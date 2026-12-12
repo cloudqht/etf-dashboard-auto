@@ -33,7 +33,7 @@
     <style>
         body { font-family: 'Inter', 'Helvetica Neue', 'Arial', sans-serif; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
         .sticky-head { backdrop-filter: blur(8px); z-index: 20; }
-        th.sortable { cursor: pointer; user-select: none; transition: color .15s; }
+        th.sortable { cursor: pointer; user-select: none; white-space: nowrap; transition: color .15s; }
         th.sortable:hover { color: #0284c7; }
         .dark th.sortable:hover { color: #7dd3fc; }
         th.sortable .sort-arrow { display: inline-block; width: 1em; margin-left: .25em; font-size: .85em; opacity: .35; }
@@ -130,20 +130,20 @@
             <div class="hidden lg:block">
                 <div class="rounded-xl border border-slate-200/80 bg-white/85 shadow-xl shadow-slate-900/10 backdrop-blur dark:border-slate-800/80 dark:bg-slate-900/60 dark:shadow-black/40">
                     <div class="overflow-x-auto overflow-y-visible">
-                        <table class="min-w-[1180px] border-separate border-spacing-0 text-sm">
+                        <table class="w-full min-w-[1160px] border-separate border-spacing-0 text-sm">
                         <thead class="sticky-head border-b border-slate-200/70 bg-white/95 text-slate-500 dark:border-slate-800/70 dark:bg-slate-950/90 dark:text-slate-400">
-                            <tr class="text-xs uppercase tracking-widest">
-                                <th scope="col" data-sort="name" class="sortable sticky left-0 top-0 z-30 w-64 px-4 py-3 text-left shadow-sm bg-white/95 dark:bg-slate-950/90">指数<span class="sort-arrow"></span></th>
-                                <th scope="col" data-sort="code" class="sortable sticky top-0 px-4 py-3 text-center shadow-sm bg-white/95 dark:bg-slate-950/90">代码<span class="sort-arrow"></span></th>
-                                <th scope="col" data-sort="indexValue" class="sortable sticky top-0 px-4 py-3 text-right shadow-sm bg-white/95 dark:bg-slate-950/90">最新点位<span class="sort-arrow"></span></th>
-                                <th scope="col" data-sort="pe" class="sortable sticky top-0 px-4 py-3 text-right shadow-sm bg-white/95 dark:bg-slate-950/90">PE<span class="sort-arrow"></span></th>
-                                <th scope="col" data-sort="pePct" class="sortable sticky top-0 w-28 px-4 py-3 text-center shadow-sm bg-white/95 dark:bg-slate-950/90">PE百分位<span class="sort-arrow"></span></th>
-                                <th scope="col" data-sort="pb" class="sortable sticky top-0 px-4 py-3 text-right shadow-sm bg-white/95 dark:bg-slate-950/90">PB<span class="sort-arrow"></span></th>
-                                <th scope="col" data-sort="pbPct" class="sortable sticky top-0 w-28 px-4 py-3 text-center shadow-sm bg-white/95 dark:bg-slate-950/90">PB百分位<span class="sort-arrow"></span></th>
-                                <th scope="col" data-sort="dividend" class="sortable sticky top-0 px-4 py-3 text-right shadow-sm bg-white/95 dark:bg-slate-950/90">股息率<span class="sort-arrow"></span></th>
-                                <th scope="col" data-sort="roe" class="sortable sticky top-0 px-4 py-3 text-right shadow-sm bg-white/95 dark:bg-slate-950/90">ROE<span class="sort-arrow"></span></th>
-                                <th scope="col" data-sort="drawdown" class="sortable sticky top-0 w-28 px-4 py-3 text-center shadow-sm bg-white/95 dark:bg-slate-950/90">当前回撤<span class="sort-arrow"></span></th>
-                                <th scope="col" data-sort="score" class="sortable sticky top-0 min-w-[7.5rem] px-4 py-3 text-center shadow-sm bg-white/95 dark:bg-slate-950/90">评分<span class="sort-arrow"></span></th>
+                            <tr class="text-xs uppercase tracking-widest whitespace-nowrap">
+                                <th scope="col" data-sort="name" class="sortable sticky left-0 top-0 z-30 w-56 px-3 py-3 text-left shadow-sm bg-white/95 dark:bg-slate-950/90">指数<span class="sort-arrow"></span></th>
+                                <th scope="col" data-sort="code" class="sortable sticky top-0 w-24 px-3 py-3 text-center shadow-sm bg-white/95 dark:bg-slate-950/90">代码<span class="sort-arrow"></span></th>
+                                <th scope="col" data-sort="indexValue" class="sortable sticky top-0 w-24 px-3 py-3 text-right shadow-sm bg-white/95 dark:bg-slate-950/90">最新点位<span class="sort-arrow"></span></th>
+                                <th scope="col" data-sort="pe" class="sortable sticky top-0 w-16 px-2 py-3 text-right shadow-sm bg-white/95 dark:bg-slate-950/90">PE<span class="sort-arrow"></span></th>
+                                <th scope="col" data-sort="pePct" class="sortable sticky top-0 w-28 px-3 py-3 text-center shadow-sm bg-white/95 dark:bg-slate-950/90">PE百分位<span class="sort-arrow"></span></th>
+                                <th scope="col" data-sort="pb" class="sortable sticky top-0 w-16 px-2 py-3 text-right shadow-sm bg-white/95 dark:bg-slate-950/90">PB<span class="sort-arrow"></span></th>
+                                <th scope="col" data-sort="pbPct" class="sortable sticky top-0 w-28 px-3 py-3 text-center shadow-sm bg-white/95 dark:bg-slate-950/90">PB百分位<span class="sort-arrow"></span></th>
+                                <th scope="col" data-sort="dividend" class="sortable sticky top-0 w-20 px-2 py-3 text-right shadow-sm bg-white/95 dark:bg-slate-950/90">股息率<span class="sort-arrow"></span></th>
+                                <th scope="col" data-sort="roe" class="sortable sticky top-0 w-20 px-2 py-3 text-right shadow-sm bg-white/95 dark:bg-slate-950/90">ROE<span class="sort-arrow"></span></th>
+                                <th scope="col" data-sort="drawdown" class="sortable sticky top-0 w-28 px-3 py-3 text-center shadow-sm bg-white/95 dark:bg-slate-950/90">当前回撤<span class="sort-arrow"></span></th>
+                                <th scope="col" data-sort="score" class="sortable sticky top-0 w-32 px-3 py-3 text-center shadow-sm bg-white/95 dark:bg-slate-950/90">评分<span class="sort-arrow"></span></th>
                             </tr>
                         </thead>
                         <tbody id="table-view" class="bg-white/70 text-slate-700 dark:bg-slate-900/40 dark:text-slate-200 divide-y divide-slate-200/70 dark:divide-slate-800/60"></tbody>
@@ -157,7 +157,7 @@
 
         <footer class="mt-10 rounded-xl border border-slate-200/70 bg-white/85 p-5 text-xs text-slate-500 backdrop-blur dark:border-slate-800/70 dark:bg-slate-900/70 dark:text-slate-400 space-y-3">
             <p>数据在交易日北京时间 18:30 左右自动更新，若数据源滞后将沿用上一日数值。</p>
-            <p>最新点位为行情源最近收盘价；A 股取指数收盘点位，港美股取对应官方指数点位。</p>
+            <p>最新点位为各指数官方收盘点位（非对应 ETF 价格）；回撤用指数或对应 ETF 的历史收盘价序列计算。</p>
             <p>回撤指当前价格相对最近十年滚动最高价的跌幅。</p>
             <p>本工具仅供研究参考，不构成投资建议，请结合自身风险承受能力审慎决策。</p>
         </footer>
@@ -167,7 +167,7 @@
         const CSV_URL = 'assets.csv';
         const JSON_URL = 'assets.json';
         const THEME_KEY = 'etf-dashboard-theme';
-        const CHIP_WIDTH = '7rem';
+        const CHIP_WIDTH = '5.5rem';
 
         const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
         const toNumber = (value) => {
@@ -439,7 +439,7 @@
         }
 
         function ratingPill(score) {
-            return `<span class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-sm font-semibold ${score.rating.pillClass}"><span>${score.total}</span><span class="text-xs font-medium">${score.rating.label}</span></span>`;
+            return `<span class="inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 rounded-full text-sm font-semibold ${score.rating.pillClass}"><span>${score.total}</span><span class="text-xs font-medium">${score.rating.label}</span></span>`;
         }
 
         function formatDateTime(date) {
@@ -572,28 +572,28 @@
                 const etfText = asset.etfs.join(', ');
                 return `
                     <tr class="group relative transition hover:bg-slate-100/80 dark:hover:bg-slate-900/70">
-                        <td class="sticky left-0 z-20 w-64 px-4 py-4 align-middle bg-white/85 backdrop-blur dark:bg-slate-900/60">
+                        <td class="sticky left-0 z-20 w-56 px-3 py-4 align-middle bg-white/85 backdrop-blur dark:bg-slate-900/60">
                             <div class="flex flex-col gap-2" title="${etfText || '无 ETF 对应'}">
-                                <div class="flex flex-wrap items-center gap-3">
+                                <div class="flex flex-wrap items-center gap-2">
                                     <span class="text-base font-semibold text-slate-800 transition group-hover:text-sky-600 dark:text-white dark:group-hover:text-sky-200">${asset.indexName}</span>
                                     <span class="inline-flex items-center px-2.5 py-0.5 text-xs font-semibold rounded-md ${badgeClass}">${evaKey === 'low' ? '低估' : evaKey === 'high' ? '高估' : '中性'}</span>
                                 </div>
                                 <div class="text-xs text-slate-400 dark:text-slate-500 flex items-center gap-2">
                                     <span class="uppercase tracking-wide">ETF:</span>
-                                    <span class="truncate max-w-[360px]">${etfText || '—'}</span>
+                                    <span class="truncate max-w-[180px]">${etfText || '—'}</span>
                                 </div>
                             </div>
                         </td>
-                        <td class="px-4 py-4 text-center text-sm text-slate-600 dark:text-slate-300">${asset.indexCode || '--'}</td>
-                        <td class="px-4 py-4 text-right text-sm font-medium text-slate-800 dark:text-slate-100">${formatNumber(asset.indexValue, 2)}</td>
-                        <td class="px-4 py-4 text-right text-sm text-slate-700 dark:text-slate-200">${formatNumber(asset.pe, 2)}</td>
-                        <td class="w-28 px-4 py-4 text-center">${percentileChip(asset.pePercentile)}</td>
-                        <td class="px-4 py-4 text-right text-sm text-slate-700 dark:text-slate-200">${formatNumber(asset.pb, 2)}</td>
-                        <td class="w-28 px-4 py-4 text-center">${percentileChip(asset.pbPercentile)}</td>
-                        <td class="px-4 py-4 text-right text-sm text-emerald-600 dark:text-emerald-200">${formatPercent(asset.dividendYield, 2)}</td>
-                        <td class="px-4 py-4 text-right text-sm text-sky-600 dark:text-sky-200">${formatPercent(asset.roe, 2)}</td>
-                        <td class="w-28 px-4 py-4 text-center">${drawdownChip(asset.drawdown)}</td>
-                        <td class="min-w-[9rem] px-3 py-4 text-right">${ratingPill(score)}</td>
+                        <td class="w-24 px-3 py-4 text-center text-sm text-slate-600 dark:text-slate-300">${asset.indexCode || '--'}</td>
+                        <td class="w-24 px-3 py-4 text-right text-sm font-medium text-slate-800 dark:text-slate-100">${formatNumber(asset.indexValue, 2)}</td>
+                        <td class="w-16 px-2 py-4 text-right text-sm text-slate-700 dark:text-slate-200">${formatNumber(asset.pe, 2)}</td>
+                        <td class="w-28 px-3 py-4 text-center">${percentileChip(asset.pePercentile)}</td>
+                        <td class="w-16 px-2 py-4 text-right text-sm text-slate-700 dark:text-slate-200">${formatNumber(asset.pb, 2)}</td>
+                        <td class="w-28 px-3 py-4 text-center">${percentileChip(asset.pbPercentile)}</td>
+                        <td class="w-20 px-2 py-4 text-right text-sm text-emerald-600 dark:text-emerald-200">${formatPercent(asset.dividendYield, 2)}</td>
+                        <td class="w-20 px-2 py-4 text-right text-sm text-sky-600 dark:text-sky-200">${formatPercent(asset.roe, 2)}</td>
+                        <td class="w-28 px-3 py-4 text-center">${drawdownChip(asset.drawdown)}</td>
+                        <td class="w-32 px-3 py-4 text-center">${ratingPill(score)}</td>
                     </tr>
                 `;
             }).join('');
