@@ -107,7 +107,8 @@ def _load_existing() -> Dict[str, dict]:
     }
 
 
-def main() -> None:
+def refresh() -> tuple[int, int]:
+    """刷新点位快照，返回 (本次成功数, 快照总条数)。"""
     QUOTES_PATH.parent.mkdir(parents=True, exist_ok=True)
     existing = _load_existing()
     ok = 0
@@ -152,15 +153,19 @@ def main() -> None:
         except Exception as exc:  # noqa: BLE001
             print(f"[quotes] {code} 获取失败：{exc}")
 
-    if not ok and not existing:
-        raise SystemExit("未获取到任何行情，quotes.csv 未更新")
-
     records = [
         {"code": code, "close": item["close"], "as_of": item["as_of"]}
         for code, item in sorted(existing.items())
     ]
     pd.DataFrame(records).to_csv(QUOTES_PATH, index=False)
     print(f"最新点位已写入 {QUOTES_PATH}（{len(records)} 条）")
+    return ok, len(records)
+
+
+def main() -> None:
+    ok, total = refresh()
+    if not ok and not total:
+        raise SystemExit("未获取到任何行情，quotes.csv 未更新")
 
 
 if __name__ == "__main__":

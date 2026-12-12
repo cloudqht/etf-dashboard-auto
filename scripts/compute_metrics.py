@@ -125,7 +125,24 @@ def _load_valuation(cfg: dict[str, object]) -> pd.DataFrame:
     return df
 
 
+def _refresh_quotes() -> None:
+    """刷新港美股最新点位；失败时沿用已提交的 quotes.csv 快照。"""
+    try:
+        try:
+            from . import fetch_global_quotes as quotes_feed
+        except ImportError:  # 直接执行脚本时
+            import sys
+
+            sys.path.append(str(Path(__file__).resolve().parent.parent))
+            from scripts import fetch_global_quotes as quotes_feed  # type: ignore
+        ok, total = quotes_feed.refresh()
+        print(f"[metrics] 点位快照刷新 {ok} 条，共 {total} 条")
+    except Exception as exc:  # noqa: BLE001
+        print(f"[metrics] 点位刷新失败，沿用现有快照：{exc}")
+
+
 def main() -> None:
+    _refresh_quotes()
     indices = load_indices()
     quotes = _load_quotes()
     records: list[dict[str, object]] = []
