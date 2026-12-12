@@ -130,11 +130,12 @@
             <div class="hidden lg:block">
                 <div class="rounded-xl border border-slate-200/80 bg-white/85 shadow-xl shadow-slate-900/10 backdrop-blur dark:border-slate-800/80 dark:bg-slate-900/60 dark:shadow-black/40">
                     <div class="overflow-x-auto overflow-y-visible">
-                        <table class="min-w-[1100px] border-separate border-spacing-0 text-sm">
+                        <table class="min-w-[1180px] border-separate border-spacing-0 text-sm">
                         <thead class="sticky-head border-b border-slate-200/70 bg-white/95 text-slate-500 dark:border-slate-800/70 dark:bg-slate-950/90 dark:text-slate-400">
                             <tr class="text-xs uppercase tracking-widest">
                                 <th scope="col" data-sort="name" class="sortable sticky left-0 top-0 z-30 w-64 px-4 py-3 text-left shadow-sm bg-white/95 dark:bg-slate-950/90">指数<span class="sort-arrow"></span></th>
                                 <th scope="col" data-sort="code" class="sortable sticky top-0 px-4 py-3 text-center shadow-sm bg-white/95 dark:bg-slate-950/90">代码<span class="sort-arrow"></span></th>
+                                <th scope="col" data-sort="indexValue" class="sortable sticky top-0 px-4 py-3 text-right shadow-sm bg-white/95 dark:bg-slate-950/90">最新点位<span class="sort-arrow"></span></th>
                                 <th scope="col" data-sort="pe" class="sortable sticky top-0 px-4 py-3 text-right shadow-sm bg-white/95 dark:bg-slate-950/90">PE<span class="sort-arrow"></span></th>
                                 <th scope="col" data-sort="pePct" class="sortable sticky top-0 w-28 px-4 py-3 text-center shadow-sm bg-white/95 dark:bg-slate-950/90">PE百分位<span class="sort-arrow"></span></th>
                                 <th scope="col" data-sort="pb" class="sortable sticky top-0 px-4 py-3 text-right shadow-sm bg-white/95 dark:bg-slate-950/90">PB<span class="sort-arrow"></span></th>
@@ -156,6 +157,7 @@
 
         <footer class="mt-10 rounded-xl border border-slate-200/70 bg-white/85 p-5 text-xs text-slate-500 backdrop-blur dark:border-slate-800/70 dark:bg-slate-900/70 dark:text-slate-400 space-y-3">
             <p>数据在交易日北京时间 18:30 左右自动更新，若数据源滞后将沿用上一日数值。</p>
+            <p>最新点位为行情源最近收盘价；A 股取指数收盘点位，港美股取对应官方指数点位。</p>
             <p>回撤指当前价格相对最近十年滚动最高价的跌幅。</p>
             <p>本工具仅供研究参考，不构成投资建议，请结合自身风险承受能力审慎决策。</p>
         </footer>
@@ -217,6 +219,7 @@
                 indexName,
                 indexCode,
                 etfs: parseEtfList(etfField),
+                indexValue: toNumber(pickValue(raw, ['index_value', 'indexValue', 'close'])),
                 pe: toNumber(pickValue(raw, ['pe', 'pe_current'])),
                 pePercentile: toNumber(pickValue(raw, ['pe_pct', 'pePercentile', 'pe_percentile'])),
                 pb: toNumber(pickValue(raw, ['pb', 'pb_current'])),
@@ -262,6 +265,7 @@
         const SORT_VALUE = {
             name: a => a.indexName || '',
             code: a => a.indexCode || '',
+            indexValue: a => a.indexValue,
             pe: a => a.pe,
             pePct: a => a.pePercentile,
             pb: a => a.pb,
@@ -581,6 +585,7 @@
                             </div>
                         </td>
                         <td class="px-4 py-4 text-center text-sm text-slate-600 dark:text-slate-300">${asset.indexCode || '--'}</td>
+                        <td class="px-4 py-4 text-right text-sm font-medium text-slate-800 dark:text-slate-100">${formatNumber(asset.indexValue, 2)}</td>
                         <td class="px-4 py-4 text-right text-sm text-slate-700 dark:text-slate-200">${formatNumber(asset.pe, 2)}</td>
                         <td class="w-28 px-4 py-4 text-center">${percentileChip(asset.pePercentile)}</td>
                         <td class="px-4 py-4 text-right text-sm text-slate-700 dark:text-slate-200">${formatNumber(asset.pb, 2)}</td>
@@ -619,6 +624,10 @@
                             </div>
                         </div>
                         <dl class="mt-4 grid grid-cols-2 gap-3 text-sm">
+                            <div class="space-y-1">
+                                <dt class="text-xs text-slate-500">最新点位</dt>
+                                <dd class="font-semibold text-slate-800 dark:text-slate-100">${formatNumber(asset.indexValue, 2)}</dd>
+                            </div>
                             <div class="space-y-1">
                                 <dt class="text-xs text-slate-500">PE / 百分位</dt>
                                 <dd class="font-semibold text-slate-800 dark:text-slate-100">${formatNumber(asset.pe, 2)} · ${formatPercentile(asset.pePercentile)}</dd>
@@ -680,6 +689,7 @@
                         rows: normalizeAssets([
                             {
                                 index_name: '中证500', index_code: 'SH000905', etfs: '510500.SS',
+                                index_value: 6486.88,
                                 pe: 35.05, pe_pct: 82.0, pb: 2.33, pb_pct: 73.0,
                                 dividend: 0.0135,
                                 roe: 0.066,

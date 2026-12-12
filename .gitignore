@@ -7,8 +7,12 @@ agents/
 doc
 对话历史记录&PLAN.md
 data_cache/
-data/raw/
-data/processed/
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+# 最新点位快照需要入库，行情接口临时失败时可沿用上次结果
+!data/processed/quotes.csv
 GPT回复2.md
 指数列表.md
 # 依赖

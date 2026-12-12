@@ -18,6 +18,10 @@
   djeva_code: "HKHSTECH"
   class: "HK_HSI"
   price_symbol: "3032.HK"
+  quote_source: "tencent"
+  quote_symbol: "r_hkHSTECH"
+  # Yahoo 没有恒生科技指数本身的历史，用 3032.HK ETF 近似计算回撤
+  history_symbol: "3032.HK"
   etf_proxies:
     - "3067.HK"
     - "513180.SS"
@@ -27,6 +31,8 @@
   djeva_code: "HKHSI"
   class: "HK_HSI"
   price_symbol: "^HSI"
+  quote_source: "yahoo"
+  quote_symbol: "^HSI"
   etf_proxies:
     - "2800.HK"
     - "159920.SZ"
@@ -152,6 +158,8 @@
   djeva_code: "NDX"
   class: "US_INDEX"
   price_symbol: "^NDX"
+  quote_source: "yahoo"
+  quote_symbol: "^NDX"
   etf_proxies:
     - "QQQ"
     - "513100.SS"
@@ -161,6 +169,8 @@
   djeva_code: "SP500"
   class: "US_INDEX"
   price_symbol: "^GSPC"
+  quote_source: "yahoo"
+  quote_symbol: "^GSPC"
   etf_proxies:
     - "SPY"
     - "513500.SS"
@@ -170,6 +180,8 @@
   djeva_code: "GDAXI"
   class: "US_INDEX"
   price_symbol: "^GDAXI"
+  quote_source: "yahoo"
+  quote_symbol: "^GDAXI"
   etf_proxies:
     - "DAXEX.DE"
     - "513030.SS"
@@ -285,6 +297,8 @@
   djeva_code: "HKHSCEI"
   class: "HK_HSI"
   price_symbol: "^HSCE"
+  quote_source: "yahoo"
+  quote_symbol: "^HSCE"
   etf_proxies:
     - "2828.HK"
     - "510900.SS"

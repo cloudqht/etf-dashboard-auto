@@ -27,6 +27,7 @@ PRICE_DIRS = {
 DJEVA_DIR = DATA_ROOT / "raw" / "djeva"
 PROCESSED_DIR = ensure_data_dir("processed")
 METRICS_FILE = PROCESSED_DIR / "metrics.csv"
+QUOTES_FILE = PROCESSED_DIR / "quotes.csv"
 
 
 def _read_csv(path: Path) -> pd.DataFrame:
@@ -63,6 +64,20 @@ def _current(series: pd.Series) -> Optional[float]:
     series = series.sort_index()
     value = series.iloc[-1]
     return float(value)
+
+
+def _load_quotes() -> dict[str, float]:
+    """读取 fetch_global_quotes.py 生成的港美股最新点位。"""
+    if not QUOTES_FILE.exists():
+        return {}
+    df = pd.read_csv(QUOTES_FILE, dtype={"code": str})
+    if "code" not in df.columns or "close" not in df.columns:
+        return {}
+    return {
+        str(code): float(close)
+        for code, close in zip(df["code"], df["close"])
+        if pd.notna(close)
+    }
 
 
 def _drawdown(price: pd.Series) -> Optional[float]:
@@ -112,6 +127,7 @@ def _load_valuation(cfg: dict[str, object]) -> pd.DataFrame:
 
 def main() -> None:
     indices = load_indices()
+    quotes = _load_quotes()
     records: list[dict[str, object]] = []
 
     for cfg in indices:
@@ -140,7 +156,13 @@ def main() -> None:
         if pb_pct is None:
             pb_pct = _percentile(valuation.get("pb", pd.Series(dtype=float)))
 
-        drawdown = _drawdown(prices.get("close", pd.Series(dtype=float)))
+        price_series = prices.get("close", pd.Series(dtype=float))
+        drawdown = _drawdown(price_series)
+        price_latest = _current(price_series)
+        # 指数点位优先取 quotes.csv（港美股为官方指数点位），
+        # 本地行情文件只作为回退；这样用 ETF 历史近似回撤时不会把 ETF 价格当点位。
+        quote_value = quotes.get(code)
+        index_value = quote_value if quote_value is not None else price_latest
 
         pe_current = _current(valuation.get("pe", pd.Series(dtype=float)))
         pb_current = _current(valuation.get("pb", pd.Series(dtype=float)))
@@ -162,6 +184,7 @@ def main() -> None:
                 "pe_pct": pe_pct,
                 "pb_pct": pb_pct,
                 "drawdown": drawdown,
+                "index_value": index_value,
                 "pe_current": pe_current,
                 "pb_current": pb_current,
                 "dividend_current": div_current,

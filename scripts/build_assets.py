@@ -65,6 +65,7 @@ def main() -> None:
                 "dividend": _safe(metrics.get("dividend_current"), None, 4),
                 "roe": _safe(metrics.get("roe_current"), None, 4),
                 "drawdown": _safe(metrics.get("drawdown"), 0.0, 4),
+                "index_value": _safe(metrics.get("index_value"), None, 2),
                 "eva_type": metrics.get("eva_type") if isinstance(metrics, pd.Series) else None,
             }
         )
