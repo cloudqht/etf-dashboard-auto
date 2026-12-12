@@ -70,6 +70,21 @@ def main() -> None:
         )
 
     assets_df = pd.DataFrame(rows)
+
+    # 与前端默认排序保持一致：综合评分（价值分 + 回撤分）由高到低。
+    # 评分口径与 docs/index.html 的 calculateScore() 相同：
+    #   valueScore = clamp(round((100 - max(pe_pct, pb_pct)) / 8), 0, 12)
+    #   painScore  = clamp(round(drawdown * 16), 0, 8)
+    def _score(row: pd.Series) -> float:
+        pe_pct = float(row.get("pe_pct") if pd.notna(row.get("pe_pct")) else 100.0)
+        pb_pct = float(row.get("pb_pct") if pd.notna(row.get("pb_pct")) else 100.0)
+        drawdown = float(row.get("drawdown") if pd.notna(row.get("drawdown")) else 0.0)
+        value_score = min(12.0, max(0.0, round((100.0 - max(pe_pct, pb_pct)) / 8)))
+        pain_score = min(8.0, max(0.0, round(drawdown * 16)))
+        return value_score + pain_score
+
+    assets_df["_score"] = assets_df.apply(_score, axis=1)
+    assets_df = assets_df.sort_values("_score", ascending=False).drop(columns="_score").reset_index(drop=True)
     assets_df.to_csv(TARGET_CSV, index=False)
     print(f"仪表盘数据已写入 {TARGET_CSV} ({len(assets_df)} 条记录)")
 
