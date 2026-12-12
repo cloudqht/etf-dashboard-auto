@@ -173,3 +173,127 @@
   etf_proxies:
     - "DAXEX.DE"
     - "513030.SS"
+
+# --- 扩充：热门行业 / 宽基指数（均来自蛋卷估值源）---
+- name: 新能源车
+  code: "SZ399417"
+  djeva_code: "SZ399417"
+  class: "CN_CSI"
+  price_symbol: "sz399417"
+  etf_proxies:
+    - "515700.SS"
+    - "159806.SZ"
+
+- name: 中证白酒
+  code: "SZ399997"
+  djeva_code: "SZ399997"
+  class: "CN_CSI"
+  price_symbol: "sz399997"
+  etf_proxies:
+    - "512690.SS"
+
+- name: 中证军工
+  code: "SZ399967"
+  djeva_code: "SZ399967"
+  class: "CN_CSI"
+  price_symbol: "sz399967"
+  etf_proxies:
+    - "512660.SS"
+
+- name: 医药100
+  code: "SH000978"
+  djeva_code: "SH000978"
+  class: "CN_CSI"
+  price_symbol: "sh000978"
+  etf_proxies:
+    - "159969.SZ"
+
+- name: 全指可选
+  code: "SH000989"
+  djeva_code: "SH000989"
+  class: "CN_CSI"
+  price_symbol: "sh000989"
+  etf_proxies:
+    - "159936.SZ"
+
+- name: 深证100
+  code: "SZ399330"
+  djeva_code: "SZ399330"
+  class: "CN_CSI"
+  price_symbol: "sz399330"
+  etf_proxies:
+    - "159901.SZ"
+
+- name: 深证成指
+  code: "SZ399001"
+  djeva_code: "SZ399001"
+  class: "CN_CSI"
+  price_symbol: "sz399001"
+  etf_proxies:
+    - "159903.SZ"
+
+- name: 5G通讯
+  code: "CSI931079"
+  djeva_code: "CSI931079"
+  class: "CN_CSI"
+  price_symbol: "CSI931079"
+  etf_proxies:
+    - "515050.SS"
+
+- name: 科技龙头
+  code: "CSI931087"
+  djeva_code: "CSI931087"
+  class: "CN_CSI"
+  price_symbol: "CSI931087"
+  etf_proxies:
+    - "515000.SS"
+
+- name: 中证银行
+  code: "SZ399986"
+  djeva_code: "SZ399986"
+  class: "CN_CSI"
+  price_symbol: "sz399986"
+  etf_proxies:
+    - "512800.SS"
+
+- name: 上证50
+  code: "SH000016"
+  djeva_code: "SH000016"
+  class: "CN_CSI"
+  price_symbol: "sh000016"
+  etf_proxies:
+    - "510050.SS"
+
+- name: 中证煤炭
+  code: "SZ399998"
+  djeva_code: "SZ399998"
+  class: "CN_CSI"
+  price_symbol: "sz399998"
+  etf_proxies:
+    - "515220.SS"
+
+- name: 300价值
+  code: "SH000919"
+  djeva_code: "SH000919"
+  class: "CN_CSI"
+  price_symbol: "sh000919"
+  etf_proxies:
+    - "519671.SS"
+
+- name: 国企指数
+  code: "HKHSCEI"
+  djeva_code: "HKHSCEI"
+  class: "HK_HSI"
+  price_symbol: "^HSCE"
+  etf_proxies:
+    - "2828.HK"
+    - "510900.SS"
+
+- name: 中国互联
+  code: "CSIH11136"
+  djeva_code: "CSIH11136"
+  class: "CN_CSI"
+  price_symbol: "CSIH11136"
+  etf_proxies:
+    - "513050.SS"
+    - "KWEB"

@@ -33,6 +33,17 @@
     <style>
         body { font-family: 'Inter', 'Helvetica Neue', 'Arial', sans-serif; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
         .sticky-head { backdrop-filter: blur(8px); z-index: 20; }
+        th.sortable { cursor: pointer; user-select: none; transition: color .15s; }
+        th.sortable:hover { color: #0284c7; }
+        .dark th.sortable:hover { color: #7dd3fc; }
+        th.sortable .sort-arrow { display: inline-block; width: 1em; margin-left: .25em; font-size: .85em; opacity: .35; }
+        th.sortable.sorted .sort-arrow { opacity: 1; color: #0284c7; }
+        .dark th.sortable.sorted .sort-arrow { color: #7dd3fc; }
+        .filter-btn { color: #64748b; background: transparent; }
+        .filter-btn:hover { background: rgba(148,163,184,.15); }
+        .filter-btn.active { color: #fff; background: #0284c7; }
+        .dark .filter-btn { color: #94a3b8; }
+        .dark .filter-btn.active { color: #fff; background: #0284c7; }
     </style>
 </head>
 <body class="antialiased transition-colors duration-300 bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100" data-theme="">
@@ -94,22 +105,44 @@
         </section>
 
         <section class="space-y-4">
+            <!-- 搜索 / 筛选工具栏 -->
+            <div class="flex flex-col gap-3 rounded-xl border border-slate-200/80 bg-white/85 p-4 shadow-lg shadow-slate-900/5 backdrop-blur dark:border-slate-800 dark:bg-slate-900/60 md:flex-row md:items-center md:justify-between">
+                <div class="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center">
+                    <label class="relative block w-full sm:max-w-xs">
+                        <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">
+                            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m16 16 4.5 4.5"/></svg>
+                        </span>
+                        <input id="search-input" type="search" placeholder="搜索指数 / 代码 / ETF" autocomplete="off"
+                            class="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-700 placeholder-slate-400 focus:border-sky-400 focus:outline-none focus:ring-1 focus:ring-sky-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:placeholder-slate-500">
+                    </label>
+                    <div id="filter-group" class="flex flex-wrap items-center gap-2" role="group" aria-label="估值筛选">
+                        <button type="button" data-filter="all" class="filter-btn rounded-full px-3 py-1.5 text-xs font-semibold transition-colors">全部</button>
+                        <button type="button" data-filter="low" class="filter-btn rounded-full px-3 py-1.5 text-xs font-semibold transition-colors">低估</button>
+                        <button type="button" data-filter="mid" class="filter-btn rounded-full px-3 py-1.5 text-xs font-semibold transition-colors">中性</button>
+                        <button type="button" data-filter="high" class="filter-btn rounded-full px-3 py-1.5 text-xs font-semibold transition-colors">高估</button>
+                    </div>
+                </div>
+                <div class="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+                    <span>显示 <strong id="visible-count" class="font-semibold text-slate-800 dark:text-slate-100">--</strong> 支</span>
+                    <button id="sort-reset" type="button" class="rounded-md border border-slate-300 px-2.5 py-1 font-medium transition-colors hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">重置排序</button>
+                </div>
+            </div>
             <div class="hidden lg:block">
                 <div class="rounded-xl border border-slate-200/80 bg-white/85 shadow-xl shadow-slate-900/10 backdrop-blur dark:border-slate-800/80 dark:bg-slate-900/60 dark:shadow-black/40">
                     <div class="overflow-x-auto overflow-y-visible">
                         <table class="min-w-[1100px] border-separate border-spacing-0 text-sm">
                         <thead class="sticky-head border-b border-slate-200/70 bg-white/95 text-slate-500 dark:border-slate-800/70 dark:bg-slate-950/90 dark:text-slate-400">
                             <tr class="text-xs uppercase tracking-widest">
-                                <th scope="col" class="sticky left-0 top-0 z-30 w-64 px-4 py-3 text-left shadow-sm bg-white/95 dark:bg-slate-950/90">指数</th>
-                                <th scope="col" class="sticky top-0 px-4 py-3 text-center shadow-sm bg-white/95 dark:bg-slate-950/90">代码</th>
-                                <th scope="col" class="sticky top-0 px-4 py-3 text-right shadow-sm bg-white/95 dark:bg-slate-950/90">PE</th>
-                                <th scope="col" class="sticky top-0 w-28 px-4 py-3 text-center shadow-sm bg-white/95 dark:bg-slate-950/90">PE百分位</th>
-                                <th scope="col" class="sticky top-0 px-4 py-3 text-right shadow-sm bg-white/95 dark:bg-slate-950/90">PB</th>
-                                <th scope="col" class="sticky top-0 w-28 px-4 py-3 text-center shadow-sm bg-white/95 dark:bg-slate-950/90">PB百分位</th>
-                                <th scope="col" class="sticky top-0 px-4 py-3 text-right shadow-sm bg-white/95 dark:bg-slate-950/90">股息率</th>
-                                <th scope="col" class="sticky top-0 px-4 py-3 text-right shadow-sm bg-white/95 dark:bg-slate-950/90">ROE</th>
-                                <th scope="col" class="sticky top-0 w-28 px-4 py-3 text-center shadow-sm bg-white/95 dark:bg-slate-950/90">当前回撤</th>
-                                <th scope="col" class="sticky top-0 min-w-[7.5rem] px-4 py-3 text-center shadow-sm bg-white/95 dark:bg-slate-950/90">评分</th>
+                                <th scope="col" data-sort="name" class="sortable sticky left-0 top-0 z-30 w-64 px-4 py-3 text-left shadow-sm bg-white/95 dark:bg-slate-950/90">指数<span class="sort-arrow"></span></th>
+                                <th scope="col" data-sort="code" class="sortable sticky top-0 px-4 py-3 text-center shadow-sm bg-white/95 dark:bg-slate-950/90">代码<span class="sort-arrow"></span></th>
+                                <th scope="col" data-sort="pe" class="sortable sticky top-0 px-4 py-3 text-right shadow-sm bg-white/95 dark:bg-slate-950/90">PE<span class="sort-arrow"></span></th>
+                                <th scope="col" data-sort="pePct" class="sortable sticky top-0 w-28 px-4 py-3 text-center shadow-sm bg-white/95 dark:bg-slate-950/90">PE百分位<span class="sort-arrow"></span></th>
+                                <th scope="col" data-sort="pb" class="sortable sticky top-0 px-4 py-3 text-right shadow-sm bg-white/95 dark:bg-slate-950/90">PB<span class="sort-arrow"></span></th>
+                                <th scope="col" data-sort="pbPct" class="sortable sticky top-0 w-28 px-4 py-3 text-center shadow-sm bg-white/95 dark:bg-slate-950/90">PB百分位<span class="sort-arrow"></span></th>
+                                <th scope="col" data-sort="dividend" class="sortable sticky top-0 px-4 py-3 text-right shadow-sm bg-white/95 dark:bg-slate-950/90">股息率<span class="sort-arrow"></span></th>
+                                <th scope="col" data-sort="roe" class="sortable sticky top-0 px-4 py-3 text-right shadow-sm bg-white/95 dark:bg-slate-950/90">ROE<span class="sort-arrow"></span></th>
+                                <th scope="col" data-sort="drawdown" class="sortable sticky top-0 w-28 px-4 py-3 text-center shadow-sm bg-white/95 dark:bg-slate-950/90">当前回撤<span class="sort-arrow"></span></th>
+                                <th scope="col" data-sort="score" class="sortable sticky top-0 min-w-[7.5rem] px-4 py-3 text-center shadow-sm bg-white/95 dark:bg-slate-950/90">评分<span class="sort-arrow"></span></th>
                             </tr>
                         </thead>
                         <tbody id="table-view" class="bg-white/70 text-slate-700 dark:bg-slate-900/40 dark:text-slate-200 divide-y divide-slate-200/70 dark:divide-slate-800/60"></tbody>
@@ -217,8 +250,124 @@
         };
 
         let cachedSortedAssets = [];
+        let allAssets = [];
+        let sortKey = 'score';
+        let sortDir = 'desc';
+        let activeFilter = 'all';
+        let searchTerm = '';
         let cachedSummary = null;
         let lastUpdatedAt = null;
+
+        // 各列的取值器；score 用综合评分，其余取归一化后的字段
+        const SORT_VALUE = {
+            name: a => a.indexName || '',
+            code: a => a.indexCode || '',
+            pe: a => a.pe,
+            pePct: a => a.pePercentile,
+            pb: a => a.pb,
+            pbPct: a => a.pbPercentile,
+            dividend: a => a.dividendYield,
+            roe: a => a.roe,
+            drawdown: a => a.drawdown,
+            score: a => calculateScore(a).total,
+        };
+        // 文本列默认升序，数值列默认降序
+        const SORT_TEXT_KEYS = new Set(['name', 'code']);
+        const DEFAULT_SORT_DIR = key => SORT_TEXT_KEYS.has(key) ? 'asc' : 'desc';
+
+        function compareAssets(a, b) {
+            const get = SORT_VALUE[sortKey] || SORT_VALUE.score;
+            const va = get(a);
+            const vb = get(b);
+            const aNull = va === null || va === undefined || (typeof va === 'number' && !Number.isFinite(va));
+            const bNull = vb === null || vb === undefined || (typeof vb === 'number' && !Number.isFinite(vb));
+            if (aNull && bNull) return 0;
+            if (aNull) return 1;  // 空值永远排最后
+            if (bNull) return -1;
+            let result;
+            if (typeof va === 'string' || typeof vb === 'string') {
+                result = String(va).localeCompare(String(vb), 'zh-CN');
+            } else {
+                result = va - vb;
+            }
+            return sortDir === 'asc' ? result : -result;
+        }
+
+        function visibleAssets() {
+            const term = searchTerm.trim().toLowerCase();
+            return allAssets.filter(asset => {
+                if (activeFilter !== 'all' && (asset.evaType || '').toLowerCase() !== activeFilter) return false;
+                if (!term) return true;
+                const haystack = [asset.indexName, asset.indexCode, ...(asset.etfs || [])]
+                    .filter(Boolean).join(' ').toLowerCase();
+                return haystack.includes(term);
+            }).sort(compareAssets);
+        }
+
+        function applyFilters() {
+            const rows = visibleAssets();
+            cachedSortedAssets = rows;
+            const countEl = document.getElementById('visible-count');
+            if (countEl) countEl.textContent = String(rows.length);
+            renderTable(rows);
+            renderCards(rows);
+            updateSortIndicators();
+        }
+
+        function updateSortIndicators() {
+            document.querySelectorAll('th.sortable').forEach(th => {
+                const isActive = th.dataset.sort === sortKey;
+                th.classList.toggle('sorted', isActive);
+                const arrow = th.querySelector('.sort-arrow');
+                if (arrow) arrow.textContent = isActive ? (sortDir === 'asc' ? '▲' : '▼') : '↕';
+            });
+        }
+
+        function bindControls() {
+            document.querySelectorAll('th.sortable').forEach(th => {
+                th.addEventListener('click', () => {
+                    const key = th.dataset.sort;
+                    if (key === sortKey) {
+                        sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+                    } else {
+                        sortKey = key;
+                        sortDir = DEFAULT_SORT_DIR(key);
+                    }
+                    applyFilters();
+                });
+            });
+
+            const searchInput = document.getElementById('search-input');
+            if (searchInput) {
+                searchInput.addEventListener('input', (event) => {
+                    searchTerm = event.target.value || '';
+                    applyFilters();
+                });
+            }
+
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    activeFilter = btn.dataset.filter || 'all';
+                    document.querySelectorAll('.filter-btn').forEach(b => b.classList.toggle('active', b === btn));
+                    applyFilters();
+                });
+            });
+
+            const resetBtn = document.getElementById('sort-reset');
+            if (resetBtn) {
+                resetBtn.addEventListener('click', () => {
+                    sortKey = 'score';
+                    sortDir = 'desc';
+                    activeFilter = 'all';
+                    searchTerm = '';
+                    if (searchInput) searchInput.value = '';
+                    document.querySelectorAll('.filter-btn').forEach(b => b.classList.toggle('active', b.dataset.filter === 'all'));
+                    applyFilters();
+                });
+            }
+            // 初始激活「全部」
+            document.querySelectorAll('.filter-btn').forEach(b => b.classList.toggle('active', b.dataset.filter === activeFilter));
+        }
 
         function currentTheme() {
             return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
@@ -568,19 +717,15 @@
             if (!resolvedUpdatedAt) {
                 resolvedUpdatedAt = await probeLastModified();
             }
-            const sorted = Array.isArray(rows)
-                ? [...rows].sort((a, b) => calculateScore(b).total - calculateScore(a).total)
-                : [];
-
-            cachedSortedAssets = sorted;
+            allAssets = Array.isArray(rows) ? [...rows] : [];
             lastUpdatedAt = resolvedUpdatedAt || null;
-            cachedSummary = buildAssetSummary(sorted);
+            cachedSummary = buildAssetSummary(allAssets);
 
             updateOverview(cachedSummary, lastUpdatedAt);
             renderHighlights(cachedSummary);
 
-            renderTable(sorted);
-            renderCards(sorted);
+            bindControls();
+            applyFilters();
 
             window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (event) => {
                 const stored = localStorage.getItem(THEME_KEY);

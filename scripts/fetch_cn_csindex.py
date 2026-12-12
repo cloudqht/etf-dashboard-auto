@@ -28,7 +28,10 @@ def _akshare_symbol(symbol: str) -> str:
 
 
 def _fetch_via_akshare(symbol: str, start: dt.date) -> pd.DataFrame:
-    df = ak.stock_zh_index_daily_em(symbol=_akshare_symbol(symbol))
+    # akshare 1.20.44 起 stock_zh_index_daily_em 更名为 index_zh_daily_em，
+    # 两个版本都兼容，CI（旧版）与本地（新版）均可运行。
+    fn = getattr(ak, "index_zh_daily_em", None) or getattr(ak, "stock_zh_index_daily_em")
+    df = fn(symbol=_akshare_symbol(symbol))
     if df.empty:
         raise RuntimeError("akshare 返回空结果")
     df = df.rename(columns={"date": "date", "close": "close"})

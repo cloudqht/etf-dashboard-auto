@@ -19,7 +19,7 @@ except ImportError:  # pragma: no cover - direct execution fallback
     from scripts.common import ensure_data_dir, load_indices  # type: ignore
 
 
-API_URL = "https://danjuanapp.com/djapi/index_eva/dj"
+API_URL = "https://danjuanfunds.com/djapi/index_eva/dj"  # 旧域名 danjuanapp.com 会 301 到此处
 HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
