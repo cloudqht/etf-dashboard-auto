@@ -9,6 +9,16 @@ doc
 data_cache/
 data/raw/*
 !data/raw/.gitkeep
+!data/raw/cn_csi
+!data/raw/hk_hsi
+!data/raw/us_index
+data/raw/cn_csi/*
+data/raw/hk_hsi/*
+data/raw/us_index/*
+# 历史行情入库：CI checkout 后才有数据可沿用，点位与回撤不会因抓取失败而缺失
+!data/raw/cn_csi/*_price.csv
+!data/raw/hk_hsi/*_price.csv
+!data/raw/us_index/*_price.csv
 data/processed/*
 !data/processed/.gitkeep
 # 最新点位快照需要入库，行情接口临时失败时可沿用上次结果
