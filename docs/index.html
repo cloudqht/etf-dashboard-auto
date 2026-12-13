@@ -414,6 +414,29 @@
             return out;
         }
 
+        // 与后端 common.clean_isolated_spikes 完全一致的孤立尖峰清洗：
+        // 只修前后两天接近、当前偏离>25%的单日毛刺（除权/份额折算），
+        // 真实连续行情（如国庆前后连续涨停）不会被误伤。幂等。
+        function cleanIsolatedSpikes(values, ratio, tol, iterations) {
+            let cur = values.map(v => Number(v));
+            for (let it = 0; it < iterations; it++) {
+                const nxt = cur.slice();
+                let changed = false;
+                for (let i = 1; i < cur.length - 1; i++) {
+                    const left = cur[i - 1], right = cur[i + 1];
+                    if (left <= 0 || right <= 0) continue;
+                    if (Math.abs(left / right - 1) > tol) continue;
+                    if (cur[i] / left > 1 + ratio || left / cur[i] > 1 + ratio) {
+                        nxt[i] = +(((left + right) / 2).toFixed(6));
+                        changed = true;
+                    }
+                }
+                cur = nxt;
+                if (!changed) break;
+            }
+            return cur;
+        }
+
         function openChart(code, name) {
             const modal = document.getElementById('chart-modal');
             const loading = document.getElementById('chart-loading');
@@ -438,6 +461,11 @@
                         .filter(r => /^\d{4}-\d{2}-\d{2}$/.test(r.date) && Number.isFinite(r.close) && r.close > 0)
                         .sort((a, b) => a.date.localeCompare(b.date));
                     if (rows.length < 30) throw new Error('历史数据不足');
+
+                    // 与后端一致的孤立尖峰清洗（除权/份额折算毛刺），
+                    // 保证图上末日回撤与表格「当前回撤」同口径、都反映真实走势。
+                    const cleanCloses = cleanIsolatedSpikes(rows.map(r => r.close), 0.25, 0.15, 4);
+                    rows.forEach((r, i) => { r.close = cleanCloses[i]; });
 
                     // 与后端 compute_metrics._drawdown 对齐：先取最近十年窗口，
                     // 在完整序列上算滚动峰值与回撤，再降采样绘图。
