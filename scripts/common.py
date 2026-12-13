@@ -38,4 +38,45 @@ def ensure_workspace_dir(*segments: str) -> Path:
     return target
 
 
-__all__ = ["PROJECT_ROOT", "DATA_ROOT", "load_indices", "ensure_data_dir", "ensure_workspace_dir"]
+# --- Price series cleaning -------------------------------------------------
+# ETF net-value feeds occasionally carry un-adjusted split/dividend spikes:
+# a single day jumps >25% and snaps back the next day. A-share indices/ETFs
+# have a 10% daily limit, so any isolated ±25% move is data noise, not a real
+# move. We repair only ISOLATED spikes (neighbours agree with each other),
+# leaving genuine consecutive trends untouched. The same rule is mirrored in
+# docs/index.html so the chart and the table always agree.
+SPIKE_RATIO = 0.25       # isolated point deviating >25% from its neighbours
+NEIGHBOUR_TOL = 0.15     # the two neighbours must agree within 15%
+
+def clean_isolated_spikes(values: "List[float]", ratio: float = SPIKE_RATIO,
+                          tol: float = NEIGHBOUR_TOL,
+                          iterations: int = 4) -> "List[float]":
+    """Replace isolated one-day spikes with the mean of their two neighbours.
+
+    Idempotent: a second pass makes no further changes. Real consecutive
+    rallies/drops (e.g. +20% then another +20%) are preserved because their
+    neighbours do not agree with each other.
+    """
+    cur = [float(v) for v in values]
+    for _ in range(iterations):
+        nxt = cur[:]
+        changed = False
+        for i in range(1, len(cur) - 1):
+            left, right = cur[i - 1], cur[i + 1]
+            if left <= 0 or right <= 0:
+                continue
+            if abs(left / right - 1.0) > tol:
+                continue
+            if cur[i] / left > 1.0 + ratio or left / cur[i] > 1.0 + ratio:
+                nxt[i] = round((left + right) / 2.0, 6)
+                changed = True
+        cur = nxt
+        if not changed:
+            break
+    return cur
+
+
+__all__ = [
+    "PROJECT_ROOT", "DATA_ROOT", "load_indices", "ensure_data_dir",
+    "ensure_workspace_dir", "clean_isolated_spikes",
+]
