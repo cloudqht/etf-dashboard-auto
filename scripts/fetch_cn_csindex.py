@@ -285,7 +285,9 @@ def main() -> None:
                         print(f"  历史源失败，批量点位补当日 {level[1]} = {level[0]}")
                     elif proxies:
                         # 批量点位也没有时才用 ETF 代理，且只取增量区间。
-                        incoming = _fetch_via_yfinance([price_symbol, *proxies], req_start)
+                        # 不再试探 price_symbol：A 股指数代码在 Yahoo 上不存在，
+                        # 只会产生 HTTP 404 / "possibly delisted" 噪音。
+                        incoming = _fetch_via_yfinance(proxies, req_start)
                         source = "yfinance"
         except Exception as exc:  # noqa: BLE001
             # 所有源都失败时保留已有历史，不中断整条数据管线。
