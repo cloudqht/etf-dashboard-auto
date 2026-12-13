@@ -10,12 +10,12 @@ import numpy as np
 import pandas as pd
 
 try:
-    from .common import DATA_ROOT, ensure_data_dir, load_indices
+    from .common import DATA_ROOT, clean_isolated_spikes, ensure_data_dir, load_indices
 except ImportError:  # pragma: no cover - direct execution fallback
     import sys
 
     sys.path.append(str(Path(__file__).resolve().parent.parent))
-    from scripts.common import DATA_ROOT, ensure_data_dir, load_indices  # type: ignore
+    from scripts.common import DATA_ROOT, clean_isolated_spikes, ensure_data_dir, load_indices  # type: ignore
 
 
 PRICE_DIRS = {
@@ -99,6 +99,11 @@ def _load_price(cfg: dict[str, object]) -> pd.DataFrame:
     df = _read_csv(path)
     if not df.empty:
         df = df.sort_values("date")
+        # Repair isolated ETF split/dividend spikes before any metric is derived,
+        # so drawdown/Pain scores reflect real trends. Raw CSV stays untouched.
+        if "close" in df.columns:
+            cleaned = clean_isolated_spikes(df["close"].tolist())
+            df["close"] = cleaned
         df.set_index("date", inplace=True, drop=False)
     return df
 
