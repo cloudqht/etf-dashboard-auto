@@ -1,9 +1,18 @@
-"""Fetch CSI index daily prices via akshare/yfinance."""
+"""Fetch CSI index daily prices: full refresh first, incremental fallback.
+
+策略（2026-12-13 改）：
+- 全量优先：拿到 15 年完整真实指数点位就整表覆盖，可修复此前被 ETF 代理
+  净值污染的短历史，并统一单位（点位）。
+- 增量兜底：东财历史源不可用时保留已有历史，只补当日真实点位，绝不整表覆盖。
+- 本轮探测：每天按日期轮转起点，第一个指数先探测东财是否可用；可用则整轮
+  全量，不可用则整轮退增量，避免每个指数都去撞限流墙。
+- 本机修复：设 ETF_FORCE_FULL=1 可强制每个指数都走全量（无节流）。
+"""
 
 from __future__ import annotations
 
 import datetime as dt
-import time
+import os
 from math import gcd
 from pathlib import Path
 from typing import Iterable, List
@@ -25,22 +34,15 @@ except ImportError:  # pragma: no cover - direct execution fallback
 RAW_DIR = ensure_data_dir("raw", "cn_csi")
 PRICE_FILENAME = "{code}_price.csv"
 
-# 东财 push2 对连续高频请求会临时限流（约 30 次窗口）。相邻请求强制间隔，
-# 失败时改用东财历史直连接口重试，两个东财源都失败才回退 yfinance。
-REQUEST_INTERVAL = 1.5   # 相邻东财请求最小间隔（秒）
-MAX_DIRECT_ATTEMPTS = 3  # 单只指数直连重试次数
-BACKOFF = 2.0            # 直连重试退避基数（秒）
+# 已有历史最后日期距今天数 <= 此值则视为已覆盖最近交易日（周末/节假日容差）。
+FRESH_DAYS = 4
+# 全量数据至少要有这么多行才允许整表覆盖，防止残缺结果毁掉长历史。
+MIN_FULL_ROWS = 800
+# 本机修复入口：强制每个指数走全量（本机 IP 通常干净）。
+FORCE_FULL = os.environ.get("ETF_FORCE_FULL", "") == "1"
+
 EASTMONEY_KLINE_URL = "https://push2his.eastmoney.com/api/qt/stock/kline/get"
 _UA = {"User-Agent": "Mozilla/5.0", "Referer": "https://quote.eastmoney.com/"}
-_last_request_ts = 0.0
-
-
-def _throttle() -> None:
-    global _last_request_ts
-    wait = REQUEST_INTERVAL - (time.monotonic() - _last_request_ts)
-    if wait > 0:
-        time.sleep(wait)
-    _last_request_ts = time.monotonic()
 
 
 def _eastmoney_secid(code: str) -> str | None:
@@ -54,7 +56,7 @@ def _eastmoney_secid(code: str) -> str | None:
 
 
 def _fetch_via_eastmoney_direct(code: str, start: dt.date) -> pd.DataFrame:
-    """东财历史 K 线直连，作为 akshare 限流时的可控重试源。"""
+    """东财历史 K 线直连，返回 15 年真实指数点位。"""
     secid = _eastmoney_secid(code)
     if not secid:
         raise RuntimeError(f"无法映射到东财 secid: {code}")
@@ -191,12 +193,7 @@ def _rotate_for_today(
     total: int | None = None,
     today: dt.date | None = None,
 ) -> List[dict]:
-    """按日期轮转抓取顺序。
-
-    东财 push2 在连续请求接近 30 次时会临时限流，被卡住的总是排在末尾的几个。
-    固定顺序会让同一批指数长期拿不到新数据，这里按日期轮转起始位置：步长取
-    ceil(n/5) 并保证与 n 互质，约 3 周即可把每个指数轮过一次末尾。
-    """
+    """按日期轮转抓取顺序，让"探测东财是否可用"的指数每天不同。"""
     total = total if total else len(items)
     if total <= 1 or not items:
         return items
@@ -210,9 +207,16 @@ def _rotate_for_today(
     return items[offset:] + items[:offset]
 
 
-# 已有历史最后日期距今天数 <= 此值则视为已覆盖最近交易日，跳过抓取。
-# 周末/节假日不交易，用天数容差避免每天空跑并对历史接口发无谓请求。
-FRESH_DAYS = 4
+def _is_full_good(df: pd.DataFrame, existing: pd.DataFrame) -> bool:
+    """全量结果是否好到可以整表覆盖：够长、起点不晚于现有、行数不缩水。"""
+    if df.empty or len(df) < MIN_FULL_ROWS:
+        return False
+    if not existing.empty:
+        if df["date"].min() > existing["date"].min():
+            return False
+        if len(df) < len(existing) * 0.8:
+            return False
+    return True
 
 
 def main() -> None:
@@ -221,11 +225,14 @@ def main() -> None:
     )
     if not indices:
         raise SystemExit("config/indices.yaml 未配置任何 CN_CSI 指数")
-    print(f"[CN_CSI] 共 {len(indices)} 个指数（按日期轮转起点，避免固定末尾）")
+    print(f"[CN_CSI] 共 {len(indices)} 个指数（按日期轮转起点）")
+    if FORCE_FULL:
+        print("[CN_CSI] ETF_FORCE_FULL=1，强制全量模式")
 
     today = dt.date.today()
     full_start = today - dt.timedelta(days=365 * 15)
-    # 批量真实点位只发一次请求，供增量失败时补当日点位。
+
+    # 批量真实点位只发一次请求，供增量兜底时补当日点位。
     try:
         batch_levels = _fetch_batch_levels(indices)
         print(f"[CN_CSI] 批量真实点位 {len(batch_levels)}/{len(indices)} 条")
@@ -233,7 +240,9 @@ def main() -> None:
         print(f"[CN_CSI] 批量点位接口失败：{exc}")
         batch_levels = {}
 
-    ok = 0
+    eastmoney_usable = True
+    stats = {"full": 0, "incremental": 0, "skip": 0, "stale": 0}
+
     for cfg in indices:
         code = str(cfg["code"])
         price_symbol = str(cfg.get("price_symbol") or code)
@@ -241,73 +250,72 @@ def main() -> None:
         path = RAW_DIR / PRICE_FILENAME.format(code=code)
         existing = _load_existing(path)
 
-        # 已有历史且已覆盖最近交易日 → 跳过，零外部请求。
+        # ---- 阶段 1：全量优先（无节流）----
+        if eastmoney_usable or FORCE_FULL:
+            full_df: pd.DataFrame | None = None
+            full_source = ""
+            try:
+                full_df = _fetch_via_akshare(price_symbol, full_start)
+                full_source = "akshare-full"
+            except Exception as exc:  # noqa: BLE001
+                print(f"[CN_CSI] {code} akshare 全量失败: {exc}")
+            if full_df is None or not _is_full_good(full_df, existing):
+                try:
+                    full_df = _fetch_via_eastmoney_direct(code, full_start)
+                    full_source = "eastmoney-full"
+                except Exception as exc:  # noqa: BLE001
+                    print(f"[CN_CSI] {code} 东财直连全量失败: {exc}")
+                    full_df = None
+            if full_df is not None and _is_full_good(full_df, existing):
+                full_df.to_csv(path, index=False)
+                stats["full"] += 1
+                print(f"[CN_CSI] {code} 全量覆盖 {len(full_df)} 条（来源 {full_source}）")
+                continue
+            if not FORCE_FULL:
+                eastmoney_usable = False
+                print("[CN_CSI] 东财历史源本轮不可用，后续切换增量兜底")
+
+        # ---- 阶段 2：增量兜底 ----
         if not existing.empty:
             last_date = existing["date"].max().date()
             if (today - last_date).days <= FRESH_DAYS:
-                ok += 1
+                stats["skip"] += 1
                 print(f"[CN_CSI] {code} 已是最新（{last_date}），跳过")
                 continue
-            # 增量起点：已有最后日期的次日；历史缺失则走全量初始化。
             req_start = last_date + dt.timedelta(days=1)
         else:
             req_start = full_start
 
-        print(f"[CN_CSI] {code} 增量起点 {req_start}")
         incoming = pd.DataFrame(columns=["date", "close"])
         source = ""
-        try:
+        level = batch_levels.get(code)
+        if level and level[1]:
+            # 东财历史不可用：用批量真实点位补当日一个点，不整表覆盖。
+            incoming = pd.DataFrame([{"date": pd.to_datetime(level[1]), "close": level[0]}])
+            source = "batch-level"
+        elif proxies:
+            # 批量点位也没有时才用 ETF 代理；不试探 price_symbol（Yahoo 上不存在）。
             try:
-                _throttle()
-                incoming = _fetch_via_akshare(price_symbol, req_start)
-                source = "akshare"
+                incoming = _fetch_via_yfinance(proxies, req_start)
+                source = "yfinance"
             except Exception as exc:  # noqa: BLE001
-                print(f"  akshare 失败: {exc}")
-                # 东财历史直连重试；SH000978 这类无 ETF 代理的指数靠它兜底。
-                for attempt in range(1, MAX_DIRECT_ATTEMPTS + 1):
-                    try:
-                        _throttle()
-                        incoming = _fetch_via_eastmoney_direct(code, req_start)
-                        source = "eastmoney-direct"
-                        break
-                    except Exception as direct_exc:  # noqa: BLE001
-                        print(f"  东财直连第 {attempt}/{MAX_DIRECT_ATTEMPTS} 次失败: {direct_exc}")
-                        if attempt < MAX_DIRECT_ATTEMPTS:
-                            time.sleep(BACKOFF * attempt)
-                if incoming.empty:
-                    # 历史源全挂：用批量真实点位补当日一个点（不覆盖历史）。
-                    level = batch_levels.get(code)
-                    if level and level[1]:
-                        incoming = pd.DataFrame(
-                            [{"date": pd.to_datetime(level[1]), "close": level[0]}]
-                        )
-                        source = "batch-level"
-                        print(f"  历史源失败，批量点位补当日 {level[1]} = {level[0]}")
-                    elif proxies:
-                        # 批量点位也没有时才用 ETF 代理，且只取增量区间。
-                        # 不再试探 price_symbol：A 股指数代码在 Yahoo 上不存在，
-                        # 只会产生 HTTP 404 / "possibly delisted" 噪音。
-                        incoming = _fetch_via_yfinance(proxies, req_start)
-                        source = "yfinance"
-        except Exception as exc:  # noqa: BLE001
-            # 所有源都失败时保留已有历史，不中断整条数据管线。
-            print(f"  行情获取失败，沿用已有数据：{exc}")
+                print(f"[CN_CSI] {code} yfinance 兜底失败: {exc}")
 
         if incoming.empty:
-            if existing.empty:
-                print("  无历史且所有源失败，跳过")
-            else:
-                ok += 1
-                print("  沿用已有历史（未新增数据）")
+            stats["stale"] += 1
+            print(f"[CN_CSI] {code} 所有源失败，沿用已有历史")
             continue
 
         merged = _merge_prices(existing, incoming)
         merged.to_csv(path, index=False)
-        ok += 1
+        stats["incremental"] += 1
         added = len(merged) - len(existing)
-        print(f"  行情 +{added} 条（共 {len(merged)}），来源 {source}")
+        print(f"[CN_CSI] {code} 增量 +{added} 条（共 {len(merged)}），来源 {source}")
 
-    print(f"[CN_CSI] 完成，成功 {ok}/{len(indices)}")
+    print(
+        f"[CN_CSI] 完成：全量 {stats['full']}，增量 {stats['incremental']}，"
+        f"跳过 {stats['skip']}，沿用 {stats['stale']}，共 {len(indices)}"
+    )
 
 
 if __name__ == "__main__":
