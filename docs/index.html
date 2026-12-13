@@ -30,6 +30,7 @@
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
     <style>
         body { font-family: 'Inter', 'Helvetica Neue', 'Arial', sans-serif; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
         .sticky-head { backdrop-filter: blur(8px); z-index: 20; }
@@ -161,6 +162,21 @@
             <p>回撤指当前价格相对最近十年滚动最高价的跌幅。</p>
             <p>本工具仅供研究参考，不构成投资建议，请结合自身风险承受能力审慎决策。</p>
         </footer>
+    </div>
+
+    <div id="chart-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 p-3 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="指数历史走势">
+        <div class="w-full max-w-5xl rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <div class="flex items-start justify-between gap-3">
+                <div>
+                    <h3 id="chart-title" class="text-base font-semibold text-slate-900 dark:text-white">历史走势</h3>
+                    <p id="chart-subtitle" class="mt-1 text-xs text-slate-500 dark:text-slate-400"></p>
+                </div>
+                <button id="chart-close" type="button" class="rounded-lg border border-slate-300 px-3 py-1 text-sm text-slate-600 transition hover:bg-slate-100 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800">关闭</button>
+            </div>
+            <div id="chart-loading" class="flex h-[380px] items-center justify-center text-sm text-slate-500 dark:text-slate-400">正在加载历史数据…</div>
+            <div id="chart-box" class="mt-3 hidden h-[380px] w-full"></div>
+            <p id="chart-note" class="mt-2 hidden text-xs leading-relaxed text-slate-500 dark:text-slate-400"></p>
+        </div>
     </div>
 
     <script>
@@ -377,6 +393,172 @@
             return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
         }
 
+        /* ===== 历史走势图（点击表格行展开，ECharts 双轴，参考股息计算器样式） ===== */
+        const PRICE_BASE = 'https://raw.githubusercontent.com/cloudqht/etf-dashboard-auto/main/data/raw';
+        let chartInstance = null;
+        let chartMeta = null;
+
+        function priceCsvUrl(code) {
+            let dir = 'cn_csi';
+            if (code.startsWith('HK')) dir = 'hk_hsi';
+            else if (code.startsWith('NDX') || code.startsWith('SP500') || code.startsWith('GDAXI')) dir = 'us_index';
+            return `${PRICE_BASE}/${dir}/${code}_price.csv`;
+        }
+
+        function downsample(rows, maxPoints) {
+            if (rows.length <= maxPoints) return rows;
+            const step = Math.ceil(rows.length / maxPoints);
+            const out = [];
+            for (let i = 0; i < rows.length; i += step) out.push(rows[i]);
+            if (out[out.length - 1] !== rows[rows.length - 1]) out.push(rows[rows.length - 1]);
+            return out;
+        }
+
+        function openChart(code, name) {
+            const modal = document.getElementById('chart-modal');
+            const loading = document.getElementById('chart-loading');
+            const box = document.getElementById('chart-box');
+            const note = document.getElementById('chart-note');
+            if (!modal || !code) return;
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            loading.classList.remove('hidden');
+            box.classList.add('hidden');
+            note.classList.add('hidden');
+            document.getElementById('chart-title').textContent = `${name || code}（${code}）历史走势`;
+            document.getElementById('chart-subtitle').textContent = '正在加载历史数据…';
+
+            fetch(priceCsvUrl(code) + '?ts=' + Date.now())
+                .then(res => { if (!res.ok) throw new Error('历史数据不可用'); return res.text(); })
+                .then(text => {
+                    const parsed = Papa.parse(text.trim(), { skipEmptyLines: true });
+                    const rows = []
+                        .concat(parsed.data || [])
+                        .map(r => ({ date: String(r[0] || '').trim(), close: Number(r[1]) }))
+                        .filter(r => /^\d{4}-\d{2}-\d{2}$/.test(r.date) && Number.isFinite(r.close) && r.close > 0)
+                        .sort((a, b) => a.date.localeCompare(b.date));
+                    if (rows.length < 30) throw new Error('历史数据不足');
+                    const sampled = downsample(rows, 1500);
+                    const dates = sampled.map(r => r.date);
+                    const base = sampled[0].close;
+                    const netValues = sampled.map(r => +(r.close / base * 100).toFixed(2));
+
+                    let peak = sampled[0].close;
+                    const drawdowns = sampled.map(r => {
+                        if (r.close > peak) peak = r.close;
+                        return +(((r.close / peak) - 1) * 100).toFixed(2);
+                    });
+
+                    const theme = currentTheme();
+                    const axisText = theme === 'dark' ? '#94a3b8' : '#64748b';
+                    const gridLine = theme === 'dark' ? 'rgba(148,163,184,0.18)' : 'rgba(100,116,139,0.16)';
+                    const priceColor = '#2e5be6';
+                    const ddColor = '#e0772b';
+                    const textColor = theme === 'dark' ? '#e2e8f0' : '#1c212b';
+
+                    loading.classList.add('hidden');
+                    box.classList.remove('hidden');
+                    note.classList.remove('hidden');
+                    document.getElementById('chart-subtitle').textContent =
+                        `${dates[0]} 至 ${dates[dates.length - 1]} · 共 ${rows.length} 个交易日`;
+                    note.innerHTML = '蓝线为归一化净值走势（起点=100，仅反映相对涨跌，不代表点位）；橙线为滚动回撤（相对区间最高价的跌幅）。' +
+                        '历史价格来自公开行情，A 股指数在源可用时为真实点位、否则为对应 ETF 净值，故仅用于观察走势与回撤。';
+
+                    if (chartInstance) { chartInstance.dispose(); chartInstance = null; }
+                    chartInstance = echarts.init(box, null, { renderer: 'canvas' });
+                    chartMeta = { code, name };
+                    chartInstance.setOption({
+                        title: {
+                            text: `${name || code}（${code}） ${dates[0].slice(0, 7)}–${dates[dates.length - 1].slice(0, 7)} 归一化走势与回撤`,
+                            textStyle: { fontSize: 13, fontWeight: 600, color: textColor },
+                            left: 'center', top: 2
+                        },
+                        tooltip: {
+                            trigger: 'axis',
+                            axisPointer: { type: 'cross', label: { show: false } },
+                            formatter: function (params) {
+                                if (!params || !params.length) return '';
+                                const idx = params[0].dataIndex;
+                                let html = `<div style="font-weight:600;margin-bottom:4px">${dates[idx]}</div>`;
+                                params.forEach(p => {
+                                    const val = p.seriesName === '归一化净值' ? Number(p.value).toFixed(2) : Number(p.value).toFixed(2) + '%';
+                                    html += `${p.marker} ${p.seriesName}: <b>${val}</b><br/>`;
+                                });
+                                return html;
+                            }
+                        },
+                        legend: { data: ['归一化净值', '滚动回撤'], bottom: 2, textStyle: { fontSize: 11, color: axisText } },
+                        grid: { left: '8%', right: '8%', top: '16%', bottom: '14%' },
+                        xAxis: {
+                            type: 'category', data: dates, boundaryGap: false,
+                            axisLabel: { fontSize: 11, color: axisText, formatter: v => v.slice(0, 4), hideOverlap: true },
+                            axisLine: { lineStyle: { color: gridLine } }, axisTick: { show: false }, splitLine: { show: false }
+                        },
+                        yAxis: [
+                            {
+                                type: 'value', name: '归一化净值', scale: true,
+                                nameTextStyle: { fontSize: 11, color: priceColor },
+                                axisLabel: { fontSize: 11, color: axisText },
+                                splitLine: { lineStyle: { color: gridLine, type: 'dashed' } }
+                            },
+                            {
+                                type: 'value', name: '回撤(%)', max: 0,
+                                nameTextStyle: { fontSize: 11, color: ddColor },
+                                axisLabel: { fontSize: 11, color: axisText, formatter: '{value}%' },
+                                splitLine: { show: false }
+                            }
+                        ],
+                        series: [
+                            {
+                                name: '归一化净值', type: 'line', data: netValues, yAxisIndex: 0,
+                                lineStyle: { color: priceColor, width: 2 }, itemStyle: { color: priceColor },
+                                symbol: 'none', smooth: false, animation: false,
+                                markPoint: {
+                                    symbol: 'triangle', symbolSize: 11, symbolRotate: 180,
+                                    itemStyle: { color: ddColor }, label: { show: false }, animation: false,
+                                    data: drawdowns.map((v, i) => ({ coord: [dates[i], netValues[i]] }))
+                                        .filter((_, i) => drawdowns[i] <= -35 && i % Math.ceil(drawdowns.length / 12) === 0)
+                                }
+                            },
+                            {
+                                name: '滚动回撤', type: 'line', data: drawdowns, yAxisIndex: 1,
+                                lineStyle: { color: ddColor, width: 1.5, type: 'dashed' }, itemStyle: { color: ddColor },
+                                symbol: 'none', smooth: false, animation: false, areaStyle: { opacity: 0.06 }
+                            }
+                        ]
+                    }, true);
+                })
+                .catch(err => {
+                    loading.textContent = `历史数据加载失败：${err.message || err}`;
+                });
+        }
+
+        function closeChart() {
+            const modal = document.getElementById('chart-modal');
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            if (chartInstance) { chartInstance.dispose(); chartInstance = null; }
+            chartMeta = null;
+        }
+
+        function bindChartEvents() {
+            const table = document.getElementById('table-view');
+            if (table) {
+                table.addEventListener('click', (event) => {
+                    const row = event.target.closest('tr.asset-row');
+                    if (!row) return;
+                    openChart(row.dataset.code, row.dataset.name);
+                });
+            }
+            const closeBtn = document.getElementById('chart-close');
+            if (closeBtn) closeBtn.addEventListener('click', closeChart);
+            const modal = document.getElementById('chart-modal');
+            if (modal) modal.addEventListener('click', (event) => { if (event.target === modal) closeChart(); });
+            document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeChart(); });
+            window.addEventListener('resize', () => { if (chartInstance) chartInstance.resize(); });
+        }
+
         function percentileChip(value) {
             if (!Number.isFinite(value)) {
                 return `<span class="inline-flex items-center justify-center rounded-lg border border-dashed border-slate-300 px-3 py-1 text-sm font-semibold text-slate-400 dark:border-slate-700 dark:text-slate-500" style="width: ${CHIP_WIDTH}">--</span>`;
@@ -571,7 +753,7 @@
                 const badgeClass = EVA_BADGES[evaKey] || EVA_BADGES.mid;
                 const etfText = asset.etfs.join(', ');
                 return `
-                    <tr class="group relative transition hover:bg-slate-100/80 dark:hover:bg-slate-900/70">
+                    <tr class="asset-row group relative cursor-pointer transition hover:bg-slate-100/80 dark:hover:bg-slate-900/70" data-code="${asset.indexCode || ''}" data-name="${asset.indexName || ''}" title="点击查看历史走势">
                         <td class="sticky left-0 z-20 w-56 px-3 py-4 align-middle bg-white/85 backdrop-blur dark:bg-slate-900/60">
                             <div class="flex flex-col gap-2"${etfText ? ` title="${etfText}"` : ''}>
                                 <div class="flex flex-wrap items-center gap-2">
@@ -735,6 +917,7 @@
             renderHighlights(cachedSummary);
 
             bindControls();
+            bindChartEvents();
             applyFilters();
 
             window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (event) => {
