@@ -438,16 +438,40 @@
                         .filter(r => /^\d{4}-\d{2}-\d{2}$/.test(r.date) && Number.isFinite(r.close) && r.close > 0)
                         .sort((a, b) => a.date.localeCompare(b.date));
                     if (rows.length < 30) throw new Error('历史数据不足');
-                    const sampled = downsample(rows, 1500);
-                    const dates = sampled.map(r => r.date);
-                    const base = sampled[0].close;
-                    const netValues = sampled.map(r => +(r.close / base * 100).toFixed(2));
 
-                    let peak = sampled[0].close;
-                    const drawdowns = sampled.map(r => {
+                    // 与后端 compute_metrics._drawdown 对齐：先取最近十年窗口，
+                    // 在完整序列上算滚动峰值与回撤，再降采样绘图。
+                    // 绝不能先降采样再算回撤——那样会漏掉历史最高点，系统性低估回撤。
+                    const lastDate = rows[rows.length - 1].date;
+                    const cutoff = new Date(lastDate + 'T00:00:00Z');
+                    cutoff.setUTCFullYear(cutoff.getUTCFullYear() - 10);
+                    const cutoffStr = cutoff.toISOString().slice(0, 10);
+                    const window = rows.filter(r => r.date >= cutoffStr);
+                    const priceRows = window.length >= 30 ? window : rows;
+
+                    const base = priceRows[0].close;
+                    let peak = priceRows[0].close;
+                    const full = priceRows.map(r => {
                         if (r.close > peak) peak = r.close;
-                        return +(((r.close / peak) - 1) * 100).toFixed(2);
+                        return {
+                            date: r.date,
+                            net: +(r.close / base * 100).toFixed(2),
+                            dd: +(((r.close / peak) - 1) * 100).toFixed(2),
+                        };
                     });
+
+                    // 降采样只用于减少绘图点数；始终保留峰值点与最后一点，
+                    // 让图上末日回撤与页面表格（assets.csv 的 drawdown）一致。
+                    let sampled = downsample(full, 1500);
+                    const peakIdx = full.reduce((best, r, i) => r.net > full[best].net ? i : best, 0);
+                    const keep = new Set([0, peakIdx, full.length - 1]);
+                    sampled = sampled.concat(full.filter((_, i) => keep.has(i)));
+                    sampled = sampled.filter((r, i, arr) => arr.findIndex(x => x.date === r.date) === i)
+                        .sort((a, b) => a.date.localeCompare(b.date));
+
+                    const dates = sampled.map(r => r.date);
+                    const netValues = sampled.map(r => r.net);
+                    const drawdowns = sampled.map(r => r.dd);
 
                     const theme = currentTheme();
                     const axisText = theme === 'dark' ? '#94a3b8' : '#64748b';
@@ -460,8 +484,9 @@
                     box.classList.remove('hidden');
                     note.classList.remove('hidden');
                     document.getElementById('chart-subtitle').textContent =
-                        `${dates[0]} 至 ${dates[dates.length - 1]} · 共 ${rows.length} 个交易日`;
-                    note.innerHTML = '蓝线为归一化净值走势（起点=100，仅反映相对涨跌，不代表点位）；橙线为滚动回撤（相对区间最高价的跌幅）。' +
+                        `${dates[0]} 至 ${dates[dates.length - 1]} · 共 ${priceRows.length} 个交易日`;
+                    note.innerHTML = '蓝线为归一化净值走势（起点=100，仅反映相对涨跌，不代表点位）；橙线为滚动回撤（相对最近十年最高价的跌幅，' +
+                        `末日 ${dates[dates.length - 1]} 回撤 ${drawdowns[drawdowns.length - 1].toFixed(2)}%，与表格「当前回撤」口径一致）。` +
                         '历史价格来自公开行情，A 股指数在源可用时为真实点位、否则为对应 ETF 净值，故仅用于观察走势与回撤。';
 
                     if (chartInstance) { chartInstance.dispose(); chartInstance = null; }
