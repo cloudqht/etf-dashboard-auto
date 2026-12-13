@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import datetime as dt
+import time
 from math import gcd
 from pathlib import Path
 from typing import Iterable, List
 
 import akshare as ak
 import pandas as pd
+import requests
 import yfinance as yf
 
 try:
@@ -22,6 +24,65 @@ except ImportError:  # pragma: no cover - direct execution fallback
 
 RAW_DIR = ensure_data_dir("raw", "cn_csi")
 PRICE_FILENAME = "{code}_price.csv"
+
+# 东财 push2 对连续高频请求会临时限流（约 30 次窗口）。相邻请求强制间隔，
+# 失败时改用东财历史直连接口重试，两个东财源都失败才回退 yfinance。
+REQUEST_INTERVAL = 1.5   # 相邻东财请求最小间隔（秒）
+MAX_DIRECT_ATTEMPTS = 3  # 单只指数直连重试次数
+BACKOFF = 2.0            # 直连重试退避基数（秒）
+EASTMONEY_KLINE_URL = "https://push2his.eastmoney.com/api/qt/stock/kline/get"
+_UA = {"User-Agent": "Mozilla/5.0", "Referer": "https://quote.eastmoney.com/"}
+_last_request_ts = 0.0
+
+
+def _throttle() -> None:
+    global _last_request_ts
+    wait = REQUEST_INTERVAL - (time.monotonic() - _last_request_ts)
+    if wait > 0:
+        time.sleep(wait)
+    _last_request_ts = time.monotonic()
+
+
+def _eastmoney_secid(code: str) -> str | None:
+    if code.startswith("CSI"):
+        return f"2.{code[3:]}"
+    if code.startswith("SH"):
+        return f"1.{code[2:]}"
+    if code.startswith("SZ"):
+        return f"0.{code[2:]}"
+    return None
+
+
+def _fetch_via_eastmoney_direct(code: str, start: dt.date) -> pd.DataFrame:
+    """东财历史 K 线直连，作为 akshare 限流时的可控重试源。"""
+    secid = _eastmoney_secid(code)
+    if not secid:
+        raise RuntimeError(f"无法映射到东财 secid: {code}")
+    resp = requests.get(
+        EASTMONEY_KLINE_URL,
+        params={
+            "secid": secid,
+            "fields1": "f1,f2,f3",
+            "fields2": "f51,f52,f53",
+            "klt": "101",
+            "fqt": "0",
+            "beg": start.strftime("%Y%m%d"),
+            "end": "20500101",
+            "lmt": "10000",
+        },
+        headers=_UA,
+        timeout=30,
+    )
+    resp.raise_for_status()
+    klines = ((resp.json().get("data") or {}).get("klines")) or []
+    if not klines:
+        raise RuntimeError("东财历史接口返回空")
+    rows = [
+        {"date": pd.to_datetime(parts[0]), "close": float(parts[2])}
+        for parts in (line.split(",") for line in klines)
+    ]
+    df = pd.DataFrame(rows).sort_values("date")
+    return df[["date", "close"]]
 
 
 def _akshare_symbol(symbol: str) -> str:
@@ -108,12 +169,27 @@ def main() -> None:
         print(f"[CN_CSI] {code} -> {price_symbol}")
         try:
             try:
+                _throttle()
                 price_df = _fetch_via_akshare(price_symbol, start_date)
                 source = "akshare"
             except Exception as exc:  # noqa: BLE001
                 print(f"  akshare 失败: {exc}")
-                price_df = _fetch_via_yfinance([price_symbol, *proxies], start_date)
-                source = "yfinance"
+                # 东财历史直连重试；SH000978 这类无 ETF 代理的指数靠它兜底。
+                price_df = None
+                for attempt in range(1, MAX_DIRECT_ATTEMPTS + 1):
+                    try:
+                        _throttle()
+                        price_df = _fetch_via_eastmoney_direct(code, start_date)
+                        source = "eastmoney-direct"
+                        break
+                    except Exception as direct_exc:  # noqa: BLE001
+                        print(f"  东财直连第 {attempt}/{MAX_DIRECT_ATTEMPTS} 次失败: {direct_exc}")
+                        if attempt < MAX_DIRECT_ATTEMPTS:
+                            time.sleep(BACKOFF * attempt)
+                if price_df is None:
+                    print("  东财两源均失败，回退 yfinance ETF 代理")
+                    price_df = _fetch_via_yfinance([price_symbol, *proxies], start_date)
+                    source = "yfinance"
         except Exception as exc:  # noqa: BLE001
             # 行情源被限流时保留已有历史文件，不中断整条数据管线。
             print(f"  行情获取失败，沿用已有数据：{exc}")
