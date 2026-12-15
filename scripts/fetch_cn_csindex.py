@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import os
 from math import gcd
 from pathlib import Path
@@ -32,7 +33,28 @@ except ImportError:  # pragma: no cover - direct execution fallback
 
 
 RAW_DIR = ensure_data_dir("raw", "cn_csi")
+PROCESSED_DIR = ensure_data_dir("processed")
 PRICE_FILENAME = "{code}_price.csv"
+# 批量真实点位落盘，供 compute_metrics/fetch_global_quotes 复用，避免同一轮里
+# 对东财 ulist.np 发第二次请求（2026-12-15 第二次请求 502，导致 29 个点位停在周五）。
+BATCH_LEVELS_PATH = PROCESSED_DIR / "cn_batch_levels.json"
+
+
+def _save_batch_levels(levels: dict[str, tuple[float, str]]) -> None:
+    if not levels:
+        return
+    payload = {
+        "fetched_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "levels": {
+            code: {"close": close, "as_of": as_of}
+            for code, (close, as_of) in levels.items()
+            if as_of
+        },
+    }
+    BATCH_LEVELS_PATH.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    print(f"[CN_CSI] 批量点位快照已落盘 {BATCH_LEVELS_PATH.name}（{len(payload['levels'])} 条）")
 
 # 已有历史最后日期距今天数 <= 此值则视为已覆盖最近交易日（周末/节假日容差）。
 FRESH_DAYS = 4
@@ -236,6 +258,7 @@ def main() -> None:
     try:
         batch_levels = _fetch_batch_levels(indices)
         print(f"[CN_CSI] 批量真实点位 {len(batch_levels)}/{len(indices)} 条")
+        _save_batch_levels(batch_levels)
     except Exception as exc:  # noqa: BLE001
         print(f"[CN_CSI] 批量点位接口失败：{exc}")
         batch_levels = {}
