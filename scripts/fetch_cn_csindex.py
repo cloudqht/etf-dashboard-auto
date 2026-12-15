@@ -7,6 +7,8 @@
 - 本轮探测：每天按日期轮转起点，第一个指数先探测东财是否可用；可用则整轮
   全量，不可用则整轮退增量，避免每个指数都去撞限流墙。
 - 本机修复：设 ETF_FORCE_FULL=1 可强制每个指数都走全量（无节流）。
+- 量纲守卫（2026-12-15）：批量真实点位与历史末值量纲不一致时，不追加
+  当日点（会形成永久台阶、毁掉回撤），改用同量纲的 ETF 代理增量。
 """
 
 from __future__ import annotations
@@ -312,6 +314,19 @@ def main() -> None:
         incoming = pd.DataFrame(columns=["date", "close"])
         source = ""
         level = batch_levels.get(code)
+        # 量纲守卫：历史主体可能是 ETF 未复权净值（0.3~9），批量点位是真实
+        # 指数点位（数百~上万）。直接追加会造成永久台阶；clean_isolated_spikes
+        # 只处理有前后邻居的内点，末行台阶不会被清洗，回撤会被算成 0%、
+        # 归一化净值图被压平。量纲不一致时退回同量纲的 ETF 代理增量。
+        if level and level[1] and not existing.empty:
+            last_close = float(existing["close"].iloc[-1])
+            ratio = level[0] / last_close if last_close > 0 else float("inf")
+            if not (0.5 <= ratio <= 2.0):
+                print(
+                    f"[CN_CSI] {code} 量纲不匹配（历史末值 {last_close:.4f} vs "
+                    f"当日点位 {level[0]:.2f}，比值 {ratio:.1f}），改用同量纲代理增量"
+                )
+                level = None
         if level and level[1]:
             # 东财历史不可用：用批量真实点位补当日一个点，不整表覆盖。
             incoming = pd.DataFrame([{"date": pd.to_datetime(level[1]), "close": level[0]}])
