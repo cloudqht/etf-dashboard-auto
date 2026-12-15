@@ -330,6 +330,8 @@ def main() -> None:
         print(f"[CN_CSI] 批量点位接口失败：{exc}")
         batch_levels = {}
 
+    # 只控制东财系两源（akshare/东财直连）是否还值得再试；
+    # 腾讯/中证是独立稳定源，任何指数失败都不影响其它指数尝试它们。
     eastmoney_usable = True
     stats = {"full": 0, "incremental": 0, "skip": 0, "stale": 0}
 
@@ -340,8 +342,8 @@ def main() -> None:
         path = RAW_DIR / PRICE_FILENAME.format(code=code)
         existing = _load_existing(path)
 
-        # ---- 阶段 1：全量优先（稳定源在前，东财垫底）----
-        if eastmoney_usable or FORCE_FULL:
+        # ---- 阶段 1：全量优先（每个指数独立尝试，稳定源不受东财失败牵连）----
+        if True:
             candidates: list[tuple[str, object]] = []
             if code.startswith(("SH", "SZ")):
                 candidates.append(
@@ -364,6 +366,9 @@ def main() -> None:
                     df = fetch()  # type: ignore[operator]
                 except Exception as exc:  # noqa: BLE001
                     print(f"[CN_CSI] {code} {source} 全量失败: {exc}")
+                    # 东财系（akshare/直连）整体失效才跳过它们，腾讯/中证照常继续。
+                    if source in ("akshare-full", "eastmoney-full"):
+                        eastmoney_usable = False
                     continue
                 if _is_full_good(df, existing):
                     full_df, full_source = df, source
@@ -373,9 +378,8 @@ def main() -> None:
                 stats["full"] += 1
                 print(f"[CN_CSI] {code} 全量覆盖 {len(full_df)} 条（来源 {full_source}）")
                 continue
-            if not FORCE_FULL:
-                eastmoney_usable = False
-                print("[CN_CSI] 历史源本轮全部不可用，后续切换增量兜底")
+            if full_df is None:
+                print(f"[CN_CSI] {code} 全量源均不可用，进入增量兜底")
 
         # ---- 阶段 2：增量兜底 ----
         if not existing.empty:
