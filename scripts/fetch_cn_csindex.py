@@ -151,7 +151,12 @@ def _fetch_via_tencent(code: str, start: dt.date, end: dt.date) -> pd.DataFrame:
 
 def _fetch_via_csindex(code: str, start: dt.date, end: dt.date) -> pd.DataFrame:
     "中证指数官网历史行情，覆盖腾讯/东财都不支持的中证自定义指数。"
-    raw = code[3:] if code.startswith("CSI") else code
+    if code.startswith("CSI"):
+        raw = code[3:]          # CSI931079 -> 931079, CSIH30533 -> H30533
+    elif code.startswith(("SH", "SZ")):
+        raw = code[2:]          # SH000978 -> 000978, SZ399989 -> 399989
+    else:
+        raw = code
     resp = requests.get(
         CSINDEX_PERF_URL,
         params={
@@ -349,10 +354,11 @@ def main() -> None:
                 candidates.append(
                     ("tencent-full", lambda: _fetch_via_tencent(code, full_start, today))
                 )
-            if code.startswith("CSI"):
-                candidates.append(
-                    ("csindex-full", lambda: _fetch_via_csindex(code, full_start, today))
-                )
+            # 中证官网对 SH/SZ/CSI 都有效（都是中证系指数），作为腾讯失败后的
+            # 第二道保险：2026-12-15 SH000978 腾讯判定未通过、东财限流，就是它救场。
+            candidates.append(
+                ("csindex-full", lambda: _fetch_via_csindex(code, full_start, today))
+            )
             candidates.append(
                 ("akshare-full", lambda: _fetch_via_akshare(price_symbol, full_start))
             )
