@@ -376,9 +376,24 @@ def main() -> None:
                     if source in ("akshare-full", "eastmoney-full"):
                         eastmoney_usable = False
                     continue
-                if _is_full_good(df, existing):
-                    full_df, full_source = df, source
-                    break
+                good = _is_full_good(df, existing)
+                if not good and source in ("tencent-full", "csindex-full"):
+                    # 稳定源给的是真实指数点位，量纲正确；即使起点稍晚或行数略少，
+                    # 也比 ETF 未复权净值序列有价值。只要求够长且终点不倒退。
+                    good = (
+                        len(df) >= MIN_FULL_ROWS
+                        and (existing.empty or df["date"].max() >= existing["date"].max())
+                    )
+                if not good:
+                    d0 = df["date"].min().date() if not df.empty else "-"
+                    e0 = existing["date"].min().date() if not existing.empty else "-"
+                    print(
+                        f"[CN_CSI] {code} {source} 全量数据未达标"
+                        f"（{len(df)} 条，起点 {d0}；现有 {len(existing)} 条，起点 {e0}）"
+                    )
+                    continue
+                full_df, full_source = df, source
+                break
             if full_df is not None:
                 full_df.to_csv(path, index=False)
                 stats["full"] += 1
