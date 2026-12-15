@@ -9,6 +9,9 @@
 - 本机修复：设 ETF_FORCE_FULL=1 可强制每个指数都走全量（无节流）。
 - 量纲守卫（2026-12-15）：批量真实点位与历史末值量纲不一致时，不追加
   当日点（会形成永久台阶、毁掉回撤），改用同量纲的 ETF 代理增量。
+- 稳定源（2026-12-15）：全量优先顺序为 腾讯日K（SH/SZ）→ 中证官网
+  （CSI 自定义）→ akshare → 东财直连；前两者不受东财限流影响，用于把
+  仍是 ETF 未复权净值的历史洗净成真实指数点位，走势图才能每天真实更新。
 """
 
 from __future__ import annotations
@@ -66,7 +69,11 @@ MIN_FULL_ROWS = 800
 FORCE_FULL = os.environ.get("ETF_FORCE_FULL", "") == "1"
 
 EASTMONEY_KLINE_URL = "https://push2his.eastmoney.com/api/qt/stock/kline/get"
+TENCENT_KLINE_URL = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+CSINDEX_PERF_URL = "https://www.csindex.com.cn/csindex-home/perf/index-perf"
 _UA = {"User-Agent": "Mozilla/5.0", "Referer": "https://quote.eastmoney.com/"}
+_UA_TX = {"User-Agent": "Mozilla/5.0", "Referer": "https://gu.qq.com"}
+_UA_CSI = {"User-Agent": "Mozilla/5.0", "Referer": "https://www.csindex.com.cn/"}
 
 
 def _eastmoney_secid(code: str) -> str | None:
@@ -109,6 +116,64 @@ def _fetch_via_eastmoney_direct(code: str, start: dt.date) -> pd.DataFrame:
     ]
     df = pd.DataFrame(rows).sort_values("date")
     return df[["date", "close"]]
+
+
+def _fetch_via_tencent(code: str, start: dt.date, end: dt.date) -> pd.DataFrame:
+    "腾讯日 K 线（SH/SZ 指数），4 年一段拼接 15 年真实指数点位。"
+    sym = code.lower()
+    if not (sym.startswith("sh") or sym.startswith("sz")):
+        raise RuntimeError(f"腾讯源不支持代码 {code}")
+    rows: list[dict] = []
+    seg_start = start
+    while seg_start < end:
+        seg_end = min(seg_start + dt.timedelta(days=365 * 4), end)
+        resp = requests.get(
+            TENCENT_KLINE_URL,
+            params={"param": f"{sym},day,{seg_start},{seg_end},1000,qfq"},
+            headers=_UA_TX,
+            timeout=30,
+        )
+        resp.raise_for_status()
+        node = ((resp.json().get("data") or {}).get(sym)) or {}
+        kline = node.get("day") or node.get("qfqday") or []
+        # 指数发布日期晚于段起点时该段为空（如中证医疗 2015-09 才发布），跳过即可。
+        for item in kline:
+            rows.append({"date": pd.to_datetime(item[0]), "close": float(item[2])})
+        seg_start = seg_end + dt.timedelta(days=1)
+    if not rows:
+        raise RuntimeError(f"腾讯源 {code} 全区间无数据")
+    df = pd.DataFrame(rows)
+    return (
+        df.drop_duplicates(subset="date", keep="last")
+        .sort_values("date")[["date", "close"]]
+    )
+
+
+def _fetch_via_csindex(code: str, start: dt.date, end: dt.date) -> pd.DataFrame:
+    "中证指数官网历史行情，覆盖腾讯/东财都不支持的中证自定义指数。"
+    raw = code[3:] if code.startswith("CSI") else code
+    resp = requests.get(
+        CSINDEX_PERF_URL,
+        params={
+            "indexCode": raw,
+            "startDate": start.strftime("%Y%m%d"),
+            "endDate": end.strftime("%Y%m%d"),
+        },
+        headers=_UA_CSI,
+        timeout=60,
+    )
+    resp.raise_for_status()
+    data = resp.json().get("data") or []
+    if not data:
+        raise RuntimeError(f"中证官网 {code} 返回空")
+    rows = [
+        {"date": pd.to_datetime(str(item["tradeDate"])), "close": float(item["close"])}
+        for item in data
+        if item.get("close") not in (None, "-", "")
+    ]
+    if not rows:
+        raise RuntimeError(f"中证官网 {code} 无有效收盘价")
+    return pd.DataFrame(rows).sort_values("date")[["date", "close"]]
 
 
 def _fetch_batch_levels(indices: List[dict]) -> dict[str, tuple[float, str]]:
@@ -275,30 +340,42 @@ def main() -> None:
         path = RAW_DIR / PRICE_FILENAME.format(code=code)
         existing = _load_existing(path)
 
-        # ---- 阶段 1：全量优先（无节流）----
+        # ---- 阶段 1：全量优先（稳定源在前，东财垫底）----
         if eastmoney_usable or FORCE_FULL:
+            candidates: list[tuple[str, object]] = []
+            if code.startswith(("SH", "SZ")):
+                candidates.append(
+                    ("tencent-full", lambda: _fetch_via_tencent(code, full_start, today))
+                )
+            if code.startswith("CSI"):
+                candidates.append(
+                    ("csindex-full", lambda: _fetch_via_csindex(code, full_start, today))
+                )
+            candidates.append(
+                ("akshare-full", lambda: _fetch_via_akshare(price_symbol, full_start))
+            )
+            candidates.append(
+                ("eastmoney-full", lambda: _fetch_via_eastmoney_direct(code, full_start))
+            )
             full_df: pd.DataFrame | None = None
             full_source = ""
-            try:
-                full_df = _fetch_via_akshare(price_symbol, full_start)
-                full_source = "akshare-full"
-            except Exception as exc:  # noqa: BLE001
-                print(f"[CN_CSI] {code} akshare 全量失败: {exc}")
-            if full_df is None or not _is_full_good(full_df, existing):
+            for source, fetch in candidates:
                 try:
-                    full_df = _fetch_via_eastmoney_direct(code, full_start)
-                    full_source = "eastmoney-full"
+                    df = fetch()  # type: ignore[operator]
                 except Exception as exc:  # noqa: BLE001
-                    print(f"[CN_CSI] {code} 东财直连全量失败: {exc}")
-                    full_df = None
-            if full_df is not None and _is_full_good(full_df, existing):
+                    print(f"[CN_CSI] {code} {source} 全量失败: {exc}")
+                    continue
+                if _is_full_good(df, existing):
+                    full_df, full_source = df, source
+                    break
+            if full_df is not None:
                 full_df.to_csv(path, index=False)
                 stats["full"] += 1
                 print(f"[CN_CSI] {code} 全量覆盖 {len(full_df)} 条（来源 {full_source}）")
                 continue
             if not FORCE_FULL:
                 eastmoney_usable = False
-                print("[CN_CSI] 东财历史源本轮不可用，后续切换增量兜底")
+                print("[CN_CSI] 历史源本轮全部不可用，后续切换增量兜底")
 
         # ---- 阶段 2：增量兜底 ----
         if not existing.empty:
