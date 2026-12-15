@@ -131,7 +131,11 @@ def _load_valuation(cfg: dict[str, object]) -> pd.DataFrame:
 
 
 def _refresh_quotes() -> None:
-    """刷新港美股最新点位；失败时沿用已提交的 quotes.csv 快照。"""
+    """刷新真实点位快照。
+
+    A 股点位整体拉取失败时不再静默沿用旧快照（否则 run 绿但页面是上周五的
+    点位，2026-12-15 事故），而是让本次任务失败，避免提交过期数据。
+    """
     try:
         try:
             from . import fetch_global_quotes as quotes_feed
@@ -143,7 +147,8 @@ def _refresh_quotes() -> None:
         ok, total = quotes_feed.refresh()
         print(f"[metrics] 点位快照刷新 {ok} 条，共 {total} 条")
     except Exception as exc:  # noqa: BLE001
-        print(f"[metrics] 点位刷新失败，沿用现有快照：{exc}")
+        print(f"::error::[metrics] 点位刷新失败，中止本次更新：{exc}")
+        raise
 
 
 def main() -> None:
