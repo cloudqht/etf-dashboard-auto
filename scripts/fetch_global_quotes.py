@@ -14,6 +14,8 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
+import time
 from pathlib import Path
 from typing import Dict, Tuple
 from urllib.parse import quote
@@ -35,6 +37,11 @@ PRICE_DIRS = {
     "US_INDEX": ("raw", "us_index"),
 }
 QUOTES_PATH = DATA_ROOT / "processed" / "quotes.csv"
+# fetch_cn_csindex.py 在同一轮里先跑，成功时把 29 个真实点位落盘；这里优先复用，
+# 只有快照缺失/过期/不全时才自己请求东财，并带重试。
+BATCH_LEVELS_PATH = DATA_ROOT / "processed" / "cn_batch_levels.json"
+SNAPSHOT_MAX_AGE_HOURS = 6
+EASTMONEY_RETRIES = 3
 
 UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -60,11 +67,13 @@ def _eastmoney_secid(code: str) -> str | None:
     return None
 
 
-def _fetch_eastmoney(secids: Dict[str, str]) -> Dict[str, Tuple[float, str]]:
+def _fetch_eastmoney(
+    secids: Dict[str, str], fields: str = "f2,f12,f13,f124"
+) -> Dict[str, Tuple[float, str]]:
     """批量取真实指数点位，返回 {code: (点位, 日期)}。"""
     resp = requests.get(
         EASTMONEY_URL,
-        params={"secids": ",".join(secids), "fields": "f2,f12,f13,f14,f124"},
+        params={"secids": ",".join(secids), "fields": fields},
         headers={"User-Agent": UA, "Referer": "https://quote.eastmoney.com/"},
         timeout=30,
     )
@@ -87,6 +96,62 @@ def _fetch_eastmoney(secids: Dict[str, str]) -> Dict[str, Tuple[float, str]]:
         )
         levels[code] = (close, as_of)
     return levels
+
+
+def _fetch_eastmoney_with_retry(secids: Dict[str, str]) -> Dict[str, Tuple[float, str]]:
+    """东财批量点位带重试；交替 fields 规避偶发 502（2026-12-15 实测）。"""
+    last: Exception | None = None
+    for attempt in range(EASTMONEY_RETRIES):
+        try:
+            # 带 f14 的长参数与不带 f14 的短参数各试一次，服务端网关抖动时可绕过。
+            fields = "f2,f12,f13,f124" if attempt % 2 == 0 else "f2,f12,f13,f14,f124"
+            return _fetch_eastmoney(secids, fields=fields)
+        except Exception as exc:  # noqa: BLE001
+            last = exc
+            print(
+                f"[quotes] 东财批量点位第 {attempt + 1}/{EASTMONEY_RETRIES} 次失败：{exc}"
+            )
+            if attempt < EASTMONEY_RETRIES - 1:
+                time.sleep(2 * (attempt + 1))
+    assert last is not None
+    raise last
+
+
+def _load_batch_snapshot() -> Dict[str, Tuple[float, str]]:
+    """复用 fetch_cn_csindex.py 落盘的批量点位，过期或异常则忽略。"""
+    if not BATCH_LEVELS_PATH.exists():
+        return {}
+    try:
+        payload = json.loads(BATCH_LEVELS_PATH.read_text(encoding="utf-8"))
+        fetched = dt.datetime.fromisoformat(payload["fetched_at"])
+        age_hours = (
+            dt.datetime.now(dt.timezone.utc) - fetched
+        ).total_seconds() / 3600
+        if age_hours > SNAPSHOT_MAX_AGE_HOURS:
+            print(f"[quotes] 批量点位快照过期（{age_hours:.1f} 小时），忽略")
+            return {}
+        levels = {
+            str(code): (float(item["close"]), str(item["as_of"]))
+            for code, item in (payload.get("levels") or {}).items()
+            if item.get("as_of")
+        }
+        print(f"[quotes] 复用本轮批量点位快照 {len(levels)} 条")
+        return levels
+    except Exception as exc:  # noqa: BLE001
+        print(f"[quotes] 批量点位快照读取失败：{exc}")
+        return {}
+
+
+def _expected_trading_date() -> str:
+    """北京时间下最近一个应已有收盘点位的交易日（周末回退、盘中回退一天）。"""
+    now = dt.datetime.now(CN_TZ)
+    day = now.date()
+    # 收盘后（15:30 之后）才认为当日点位齐备
+    if now.hour * 60 + now.minute < 15 * 60 + 30:
+        day -= dt.timedelta(days=1)
+    while day.weekday() >= 5:  # 5=周六, 6=周日
+        day -= dt.timedelta(days=1)
+    return day.isoformat()
 
 
 def _fetch_yahoo(symbol: str) -> pd.DataFrame:
@@ -164,13 +229,20 @@ def refresh() -> tuple[int, int]:
         sid = _eastmoney_secid(str(cfg["code"]))
         if sid:
             secids[sid] = str(cfg["code"])
-    try:
-        for code, (close, as_of) in _fetch_eastmoney(secids).items():
-            existing[code] = {"close": close, "as_of": as_of}
-            print(f"[quotes] {code} {close} ({as_of}) 东财")
-            ok += 1
-    except Exception as exc:  # noqa: BLE001
-        print(f"[quotes] 东财批量点位获取失败：{exc}")
+    expected_cn = set(secids.values())
+    cn_levels = _load_batch_snapshot()
+    missing = {sid: code for sid, code in secids.items() if code not in cn_levels}
+    if missing:
+        try:
+            cn_levels.update(_fetch_eastmoney_with_retry(missing))
+        except Exception as exc:  # noqa: BLE001
+            print(f"[quotes] 东财批量点位重试后仍失败：{exc}")
+    for code, (close, as_of) in cn_levels.items():
+        if code not in expected_cn or not as_of:
+            continue
+        existing[code] = {"close": close, "as_of": as_of}
+        print(f"[quotes] {code} {close} ({as_of}) 东财")
+        ok += 1
 
     # 2) 港股 / 海外指数点位，并顺带落盘历史价格文件（算回撤用）。
     for cfg in load_indices():
@@ -212,6 +284,25 @@ def refresh() -> tuple[int, int]:
             ok += 1
         except Exception as exc:  # noqa: BLE001
             print(f"[quotes] {code} 获取失败：{exc}")
+
+    # 新鲜度守卫：本轮一个 A 股点位都没拿到时，绝不能让流水线"绿着"沿用旧点位。
+    # 2026-12-15 事故：东财 502 → 29 条停在 12-11（周五），页面却显示任务成功。
+    if not cn_levels:
+        msg = (
+            "::error::[quotes] 本轮未获取到任何 A 股/中证真实点位，"
+            "沿用旧快照会造成页面显示过期点位，本次更新中止"
+        )
+        print(msg)
+        raise RuntimeError(msg)
+    dates = [d for _, d in cn_levels.values() if d]
+    if dates:
+        reference = max(set(dates), key=dates.count)
+        mixed = sum(1 for d in dates if d != reference)
+        if mixed:
+            print(
+                f"::warning::[quotes] {mixed}/{len(cn_levels)} 条点位日期"
+                f"与本轮主流日期 {reference} 不一致"
+            )
 
     records = [
         {"code": code, "close": item["close"], "as_of": item["as_of"]}
