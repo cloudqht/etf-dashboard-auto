@@ -56,6 +56,7 @@ YAHOO_URL = (
     "?range=10y&interval=1d"
 )
 TENCENT_URL = "https://qt.gtimg.cn/q={symbol}"
+TENCENT_KLINE_URL = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
 EASTMONEY_URL = "https://push2.eastmoney.com/api/qt/ulist.np/get"
 CN_TZ = dt.timezone(dt.timedelta(hours=8))
 
@@ -216,6 +217,36 @@ def _fetch_yahoo(symbol: str) -> pd.DataFrame:
     return frame.drop_duplicates(subset=["date"], keep="last").sort_values("date")
 
 
+def _fetch_tencent_kline(symbol: str, years: int = 10) -> pd.DataFrame:
+    """腾讯日 K 线（港股指数如 hkHSTECH），4 年一段拼接真实指数点位。
+
+    2026-12-16：恒生科技用 Yahoo 的 3032.HK ETF 近似（净值 3.5xx），图上看起来
+    像被归一化过；腾讯直接提供 hkHSTECH 真实点位（与点位快照 3556.93 一致）。
+    """
+    end = dt.date.today()
+    start = end - dt.timedelta(days=365 * years)
+    rows: list[dict] = []
+    seg_start = start
+    while seg_start < end:
+        seg_end = min(seg_start + dt.timedelta(days=365 * 4), end)
+        resp = requests.get(
+            TENCENT_KLINE_URL,
+            params={"param": f"{symbol},day,{seg_start},{seg_end},1000,qfq"},
+            headers={"User-Agent": UA},
+            timeout=30,
+        )
+        resp.raise_for_status()
+        node = ((resp.json().get("data") or {}).get(symbol)) or {}
+        kline = node.get("day") or node.get("qfqday") or []
+        for item in kline:
+            rows.append({"date": pd.to_datetime(item[0]).date().isoformat(), "close": float(item[2])})
+        seg_start = seg_end + dt.timedelta(days=1)
+    if not rows:
+        raise ValueError(f"腾讯 K 线 {symbol} 无数据")
+    frame = pd.DataFrame(rows).drop_duplicates(subset=["date"], keep="last")
+    return frame.sort_values("date").reset_index(drop=True)
+
+
 def _fetch_tencent(symbol: str) -> Tuple[float, str]:
     resp = requests.get(
         TENCENT_URL.format(symbol=symbol),
@@ -310,11 +341,13 @@ def refresh() -> tuple[int, int]:
                 history_symbol = cfg.get("history_symbol")
                 segments = PRICE_DIRS.get(str(cfg.get("class")))
                 if history_symbol and segments:
+                    price_path = ensure_data_dir(*segments) / f"{code}_price.csv"
                     try:
-                        history = _fetch_yahoo(str(history_symbol))
-                        history.to_csv(
-                            ensure_data_dir(*segments) / f"{code}_price.csv", index=False
-                        )
+                        if str(cfg.get("history_source") or "yahoo").lower() == "tencent":
+                            history = _fetch_tencent_kline(str(history_symbol))
+                        else:
+                            history = _fetch_yahoo(str(history_symbol))
+                        history.to_csv(price_path, index=False)
                     except Exception as exc:  # noqa: BLE001
                         print(f"[quotes] {code} 历史行情回填失败：{exc}")
             else:

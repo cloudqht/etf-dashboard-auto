@@ -19,8 +19,9 @@
   price_symbol: "3032.HK"
   quote_source: "tencent"
   quote_symbol: "r_hkHSTECH"
-  # Yahoo 没有恒生科技指数本身的历史，用 3032.HK ETF 近似计算回撤
-  history_symbol: "3032.HK"
+  # 腾讯日 K 线提供恒生科技指数真实点位（与点位快照一致；Yahoo 只有 3032.HK ETF 净值）
+  history_symbol: "hkHSTECH"
+  history_source: "tencent"
   etf_proxies:
     - "3067.HK"
     - "513180.SS"
