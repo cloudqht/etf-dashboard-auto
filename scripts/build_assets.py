@@ -88,6 +88,30 @@ def main() -> None:
     assets_df = assets_df.sort_values("_score", ascending=False).drop(columns="_score").reset_index(drop=True)
     assets_df.to_csv(TARGET_CSV, index=False)
     print(f"仪表盘数据已写入 {TARGET_CSV} ({len(assets_df)} 条记录)")
+    _publish_price_csv()
+
+
+def _publish_price_csv() -> None:
+    """把历史价格 CSV 复制到 docs/data/，与页面同源提供。
+
+    之前前端直连 raw.githubusercontent.com，在部分网络环境下 Failed to fetch。
+    放到 GitHub Pages 同源目录后无需跨域、不依赖 raw 域名可达性。
+    """
+    import shutil
+
+    raw_root = DATA_ROOT / "raw"
+    target_root = DOCS_DIR / "data"
+    count = 0
+    for sub in ("cn_csi", "hk_hsi", "us_index"):
+        src_dir = raw_root / sub
+        if not src_dir.exists():
+            continue
+        dst_dir = target_root / sub
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        for src in src_dir.glob("*_price.csv"):
+            shutil.copy2(src, dst_dir / src.name)
+            count += 1
+    print(f"图表历史数据已同步到 {target_root}（{count} 个文件）")
 
 
 if __name__ == "__main__":
