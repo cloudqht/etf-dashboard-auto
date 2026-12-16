@@ -40,8 +40,12 @@ QUOTES_PATH = DATA_ROOT / "processed" / "quotes.csv"
 # fetch_cn_csindex.py 在同一轮里先跑，成功时把 29 个真实点位落盘；这里优先复用，
 # 只有快照缺失/过期/不全时才自己请求东财，并带重试。
 BATCH_LEVELS_PATH = DATA_ROOT / "processed" / "cn_batch_levels.json"
+CN_HISTORY_DIR = DATA_ROOT / "raw" / "cn_csi"
 SNAPSHOT_MAX_AGE_HOURS = 6
 EASTMONEY_RETRIES = 3
+# 真实指数点位量纲下限（ETF 未复权净值多为 0.3~9），用于识别脏历史。
+HISTORY_LEVEL_MIN_CLOSE = 50.0
+HISTORY_LEVEL_MAX_AGE_DAYS = 7
 
 UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -142,6 +146,36 @@ def _load_batch_snapshot() -> Dict[str, Tuple[float, str]]:
         return {}
 
 
+def _load_history_levels(codes: set[str]) -> Dict[str, Tuple[float, str]]:
+    """兜底：从本轮刷新后的指数历史末行取真实点位。
+
+    2026-12-16：东财批量点位接口 3 次重试全部 502，但 fetch_cn_csindex.py 已用
+    腾讯/中证稳定源把 29 个指数全量覆盖，历史末行就是当日真实点位（量纲为
+    数百~上万）。只接受点位量级正常且日期新鲜的文件，ETF 净值量纲的脏历史跳过。
+    """
+    today = dt.date.today()
+    levels: Dict[str, Tuple[float, str]] = {}
+    for code in sorted(codes):
+        path = CN_HISTORY_DIR / f"{code}_price.csv"
+        if not path.exists():
+            continue
+        try:
+            frame = pd.read_csv(path)
+            if frame.empty:
+                continue
+            last = frame.iloc[-1]
+            close = float(last["close"])
+            day = pd.to_datetime(last["date"]).date()
+        except Exception:  # noqa: BLE001
+            continue
+        if close < HISTORY_LEVEL_MIN_CLOSE:
+            continue
+        if abs((today - day).days) > HISTORY_LEVEL_MAX_AGE_DAYS:
+            continue
+        levels[code] = (round(close, 4), day.isoformat())
+    return levels
+
+
 def _expected_trading_date() -> str:
     """北京时间下最近一个应已有收盘点位的交易日（周末回退、盘中回退一天）。"""
     now = dt.datetime.now(CN_TZ)
@@ -237,6 +271,13 @@ def refresh() -> tuple[int, int]:
             cn_levels.update(_fetch_eastmoney_with_retry(missing))
         except Exception as exc:  # noqa: BLE001
             print(f"[quotes] 东财批量点位重试后仍失败：{exc}")
+            missing_codes = set(secids.values()) - set(cn_levels)
+            fallback = _load_history_levels(missing_codes)
+            if fallback:
+                cn_levels.update(fallback)
+                print(
+                    f"[quotes] 改用指数历史末行兜底 {len(fallback)}/{len(missing_codes)} 条"
+                )
     for code, (close, as_of) in cn_levels.items():
         if code not in expected_cn or not as_of:
             continue
