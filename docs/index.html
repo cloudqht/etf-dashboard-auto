@@ -477,13 +477,12 @@
                     const window = rows.filter(r => r.date >= cutoffStr);
                     const priceRows = window.length >= 30 ? window : rows;
 
-                    const base = priceRows[0].close;
                     let peak = priceRows[0].close;
                     const full = priceRows.map(r => {
                         if (r.close > peak) peak = r.close;
                         return {
                             date: r.date,
-                            net: +(r.close / base * 100).toFixed(2),
+                            close: +r.close.toFixed(2),
                             dd: +(((r.close / peak) - 1) * 100).toFixed(2),
                         };
                     });
@@ -491,14 +490,14 @@
                     // 降采样只用于减少绘图点数；始终保留峰值点与最后一点，
                     // 让图上末日回撤与页面表格（assets.csv 的 drawdown）一致。
                     let sampled = downsample(full, 1500);
-                    const peakIdx = full.reduce((best, r, i) => r.net > full[best].net ? i : best, 0);
+                    const peakIdx = full.reduce((best, r, i) => r.close > full[best].close ? i : best, 0);
                     const keep = new Set([0, peakIdx, full.length - 1]);
                     sampled = sampled.concat(full.filter((_, i) => keep.has(i)));
                     sampled = sampled.filter((r, i, arr) => arr.findIndex(x => x.date === r.date) === i)
                         .sort((a, b) => a.date.localeCompare(b.date));
 
                     const dates = sampled.map(r => r.date);
-                    const netValues = sampled.map(r => r.net);
+                    const priceValues = sampled.map(r => r.close);
                     const drawdowns = sampled.map(r => r.dd);
 
                     const theme = currentTheme();
@@ -513,16 +512,16 @@
                     note.classList.remove('hidden');
                     document.getElementById('chart-subtitle').textContent =
                         `${dates[0]} 至 ${dates[dates.length - 1]} · 共 ${priceRows.length} 个交易日`;
-                    note.innerHTML = '蓝线为归一化净值走势（起点=100，仅反映相对涨跌，不代表点位）；橙线为滚动回撤（相对最近十年最高价的跌幅，' +
+                    note.innerHTML = '蓝线为指数点位走势（真实收盘点位）；橙线为滚动回撤（相对最近十年最高点的跌幅，' +
                         `末日 ${dates[dates.length - 1]} 回撤 ${drawdowns[drawdowns.length - 1].toFixed(2)}%，与表格「当前回撤」口径一致）。` +
-                        '历史价格来自公开行情，A 股指数在源可用时为真实点位、否则为对应 ETF 净值，故仅用于观察走势与回撤。';
+                        '历史行情来自公开指数日线（腾讯 / 中证官网 / Yahoo），极少数无全量源时可能回退为对应 ETF 净值。';
 
                     if (chartInstance) { chartInstance.dispose(); chartInstance = null; }
                     chartInstance = echarts.init(box, null, { renderer: 'canvas' });
                     chartMeta = { code, name };
                     chartInstance.setOption({
                         title: {
-                            text: `${name || code}（${code}） ${dates[0].slice(0, 7)}–${dates[dates.length - 1].slice(0, 7)} 归一化走势与回撤`,
+                            text: `${name || code}（${code}） ${dates[0].slice(0, 7)}–${dates[dates.length - 1].slice(0, 7)} 点位走势与回撤`,
                             textStyle: { fontSize: 13, fontWeight: 600, color: textColor },
                             left: 'center', top: 2
                         },
@@ -534,13 +533,13 @@
                                 const idx = params[0].dataIndex;
                                 let html = `<div style="font-weight:600;margin-bottom:4px">${dates[idx]}</div>`;
                                 params.forEach(p => {
-                                    const val = p.seriesName === '归一化净值' ? Number(p.value).toFixed(2) : Number(p.value).toFixed(2) + '%';
+                                    const val = p.seriesName === '指数点位' ? Number(p.value).toFixed(2) : Number(p.value).toFixed(2) + '%';
                                     html += `${p.marker} ${p.seriesName}: <b>${val}</b><br/>`;
                                 });
                                 return html;
                             }
                         },
-                        legend: { data: ['归一化净值', '滚动回撤'], bottom: 2, textStyle: { fontSize: 11, color: axisText } },
+                        legend: { data: ['指数点位', '滚动回撤'], bottom: 2, textStyle: { fontSize: 11, color: axisText } },
                         grid: { left: '8%', right: '8%', top: '16%', bottom: '14%' },
                         xAxis: {
                             type: 'category', data: dates, boundaryGap: false,
@@ -549,7 +548,7 @@
                         },
                         yAxis: [
                             {
-                                type: 'value', name: '归一化净值', scale: true,
+                                type: 'value', name: '指数点位', scale: true,
                                 nameTextStyle: { fontSize: 11, color: priceColor },
                                 axisLabel: { fontSize: 11, color: axisText },
                                 splitLine: { lineStyle: { color: gridLine, type: 'dashed' } }
@@ -563,13 +562,13 @@
                         ],
                         series: [
                             {
-                                name: '归一化净值', type: 'line', data: netValues, yAxisIndex: 0,
+                                name: '指数点位', type: 'line', data: priceValues, yAxisIndex: 0,
                                 lineStyle: { color: priceColor, width: 2 }, itemStyle: { color: priceColor },
                                 symbol: 'none', smooth: false, animation: false,
                                 markPoint: {
                                     symbol: 'triangle', symbolSize: 11, symbolRotate: 180,
                                     itemStyle: { color: ddColor }, label: { show: false }, animation: false,
-                                    data: drawdowns.map((v, i) => ({ coord: [dates[i], netValues[i]] }))
+                                    data: drawdowns.map((v, i) => ({ coord: [dates[i], priceValues[i]] }))
                                         .filter((_, i) => drawdowns[i] <= -35 && i % Math.ceil(drawdowns.length / 12) === 0)
                                 }
                             },
