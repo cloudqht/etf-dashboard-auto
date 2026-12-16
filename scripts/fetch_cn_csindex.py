@@ -339,6 +339,9 @@ def main() -> None:
     # 腾讯/中证是独立稳定源，任何指数失败都不影响其它指数尝试它们。
     eastmoney_usable = True
     stats = {"full": 0, "incremental": 0, "skip": 0, "stale": 0}
+    # 2026-12-16：东财批量点位接口整轮 502 时，本轮全量覆盖（腾讯/中证）拿到的
+    # 历史末行本身就是当日真实点位，用它补齐快照，避免下游再次请求东财失败。
+    history_levels: dict[str, tuple[float, str]] = {}
 
     for cfg in indices:
         code = str(cfg["code"])
@@ -397,6 +400,11 @@ def main() -> None:
             if full_df is not None:
                 full_df.to_csv(path, index=False)
                 stats["full"] += 1
+                last_row = full_df.iloc[-1]
+                history_levels[code] = (
+                    round(float(last_row["close"]), 4),
+                    pd.Timestamp(last_row["date"]).date().isoformat(),
+                )
                 print(f"[CN_CSI] {code} 全量覆盖 {len(full_df)} 条（来源 {full_source}）")
                 continue
             if full_df is None:
@@ -450,7 +458,23 @@ def main() -> None:
         merged.to_csv(path, index=False)
         stats["incremental"] += 1
         added = len(merged) - len(existing)
+        last_row = merged.iloc[-1]
+        history_levels[code] = (
+            round(float(last_row["close"]), 4),
+            pd.Timestamp(last_row["date"]).date().isoformat(),
+        )
         print(f"[CN_CSI] {code} 增量 +{added} 条（共 {len(merged)}），来源 {source}")
+
+    # 补齐快照：东财批量点位为准，缺失的用本轮历史末行（稳定源真实点位）补上。
+    snapshot = dict(history_levels)
+    snapshot.update(batch_levels)
+    if snapshot:
+        _save_batch_levels(snapshot)
+        if not batch_levels:
+            print(
+                f"[CN_CSI] 东财批量点位不可用，改用历史末行兜底写入快照 "
+                f"（{len(snapshot)} 条）"
+            )
 
     print(
         f"[CN_CSI] 完成：全量 {stats['full']}，增量 {stats['incremental']}，"
